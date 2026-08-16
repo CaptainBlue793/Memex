@@ -1,0 +1,383 @@
+# ─────────────────────────────────────────
+#  Memex — Personal AI Second Brain
+#  agents/graph.py
+#  LangGraph state graph — wires QueryAgent, ReRanker, and Summarizer into a typed multi-agent query pipeline.
+# Connects all AGENTS into 1 pipeline:
+# [User Query] → QueryAgent → ReRanker → Summarizer → [Final Answer]
+# ─────────────────────────────────────────
+
+from collections.abc import Hashable, Iterator
+from typing import TypedDict, cast
+
+from langgraph.graph import StateGraph, END
+
+from agents.query_agent import QueryAgent, RetrievedChunk
+from agents.reranker import ReRanker
+from agents.summarizer import Summarizer, SummarizerResponse, sources_from_chunks
+from agents.router import (
+    QueryIntent,
+    classify_intent,
+    MetaResponder,
+    ChitchatResponder,
+)
+from ingestion.embedder import Embedder
+from storage.manifest import Manifest
+from storage.vector_store import VectorStore
+from utils.logger import get_logger
+
+log = get_logger(__name__)
+
+
+# ── Shared state definition ────────────────
+
+class MemexState(TypedDict):
+    """
+    Shared state object passed between all agents in the pipeline.
+
+    Each agent reads from and writes to this dict. The pipeline is linear and
+    every node writes a distinct key, so LangGraph's default last-write-wins
+    merge is all we need — there are no concurrent updates to reconcile.
+    """
+    query: str                                   # user's original question
+    intent: str                                     # from router: content|meta|chitchat
+    retrieved_chunks: list[RetrievedChunk]          # from QueryAgent
+    reranked_chunks: list[RetrievedChunk]           # from ReRanker
+    response: SummarizerResponse | None             # from Summarizer / meta / chitchat
+    error: str | None                             # set if any agent fails
+
+
+# Referential words that suggest a query depends on earlier turns and should be
+# rewritten into a standalone query before retrieval.
+_FOLLOWUP_MARKERS = (
+    " it", " its", " that", " this", " they", " them", " those", " these",
+    " he ", " she ", " there", " above", " previous", " earlier", " former",
+    " latter", " the second", " the first", " the other",
+)
+
+
+def _looks_like_followup(query: str) -> bool:
+    """Cheap heuristic: skip query rewriting for clearly self-contained questions."""
+    q = f" {query.lower()} "
+    return len(query.split()) <= 6 or any(marker in q for marker in _FOLLOWUP_MARKERS)
+
+
+# ── Agent node functions ───────────────────
+
+def _route_node(state: MemexState) -> dict:
+    """Node 0 — classify the query so we only run RAG when it's actually a
+    content question. Greetings and index-meta questions are answered directly."""
+    intent = classify_intent(state["query"])
+    log.info(f"Graph — node: route → intent={intent.value}")
+    return {"intent": intent.value}
+
+
+def _meta_node(state: MemexState, meta: MetaResponder) -> dict:
+    """Answer a question about the index itself (file counts, last run, types)."""
+    log.info("Graph — node: meta")
+    try:
+        return {"response": meta.answer(state["query"])}
+    except Exception as e:
+        log.error(f"Meta node failed: {e}")
+        return {"response": SummarizerResponse(
+            text=f"I couldn't read the index stats: {e}", sources=[])}
+
+
+def _chitchat_node(state: MemexState, chitchat: ChitchatResponder) -> dict:
+    """Answer a greeting / capability / thanks message without touching retrieval."""
+    log.info("Graph — node: chitchat")
+    return {"response": chitchat.answer(state["query"])}
+
+
+def _select_branch(state: MemexState) -> str:
+    """Conditional-edge selector: map the classified intent to the next node."""
+    intent = state.get("intent", QueryIntent.CONTENT.value)
+    if intent == QueryIntent.META.value:
+        return "meta"
+    if intent == QueryIntent.CHITCHAT.value:
+        return "chitchat"
+    return "retrieve"
+
+
+def _retrieve_node(state: MemexState, query_agent: QueryAgent) -> dict:
+    """Node 1 — embed query and fetch top-k chunks from ChromaDB."""
+    log.info("Graph — node: retrieve")
+    try:
+        chunks = query_agent.retrieve(state["query"])
+        return {"retrieved_chunks": chunks, "error": None}
+    except Exception as e:
+        log.error(f"Retrieve node failed: {e}")
+        return {"retrieved_chunks": [], "error": str(e)}
+
+
+def _rerank_node(state: MemexState, reranker: ReRanker) -> dict:
+    """Node 2 — re-score retrieved chunks with cross-encoder."""
+    log.info("Graph — node: rerank")
+
+    error = state.get("error")
+    if error:
+        # Preserve the upstream error so it isn't silently dropped from state.
+        return {"reranked_chunks": [], "error": error}
+
+    # Bind these OUTSIDE the try so the except handler can always reference
+    # retrieved_chunks — otherwise a failure here would raise UnboundLocalError
+    # and mask the original error.
+    query = state["query"]
+    retrieved_chunks = state["retrieved_chunks"]
+
+    try:
+        reranked = reranker.rerank(query, retrieved_chunks)
+        return {"reranked_chunks": reranked}
+    except Exception as e:
+        log.error(f"Rerank node failed: {e}")
+        return {"reranked_chunks": retrieved_chunks, "error": str(e)}
+
+
+def _summarize_node(state: MemexState, summarizer: Summarizer) -> dict:
+    """Node 3 — generate a grounded answer from re-ranked chunks."""
+    log.info("Graph — node: summarize")
+    try:
+        response = summarizer.answer(
+            query=state["query"],
+            chunks=state["reranked_chunks"] or state["retrieved_chunks"],
+        )
+        return {"response": response}
+    except Exception as e:
+        log.error(f"Summarize node failed: {e}")
+        return {
+            "response": SummarizerResponse(
+                text=f"An error occurred while generating the answer: {e}",
+                sources=[],
+            )
+        }
+
+
+# ── Graph builder ──────────────────────────
+
+class MemexGraph:
+    """
+    The compiled LangGraph pipeline for Memex query answering.
+
+    Instantiate once at startup (heavy — loads models).
+    Call .run(query) for each user question.
+
+    Pipeline:
+        [START] → retrieve → rerank → summarize → [END]
+
+    Usage:
+        graph = MemexGraph(embedder, vector_store)
+        response = graph.run("what did I write about Python decorators?")
+        print(response.text)
+        print(response.sources)
+    """
+
+    def __init__(
+        self,
+        embedder: Embedder,
+        vector_store: VectorStore,
+        manifest: Manifest | None = None,
+    ):
+        # Initialise agents (models loaded here). The manifest gives QueryAgent
+        # its BM25 keyword index for hybrid retrieval.
+        self._query_agent = QueryAgent(embedder, vector_store, manifest)
+        self._reranker = ReRanker()
+        self._summarizer = Summarizer()
+
+        # Non-RAG responders. MetaResponder needs the manifest to report index
+        # stats; if it isn't supplied, meta questions fall back to the RAG path.
+        self._meta_responder = (
+            MetaResponder(manifest, vector_store) if manifest is not None else None
+        )
+        self._chitchat_responder = ChitchatResponder()
+
+        # Populated by stream() so the UI can render sources after the tokens.
+        self._last_chunks: list[RetrievedChunk] = []
+        self._last_sources: list[str] = []
+
+        # Build graph
+        self._graph = self._build_graph()
+        log.info("MemexGraph compiled and ready")
+
+    def _build_graph(self):
+        """Construct and compile the LangGraph StateGraph.
+
+        Shape:
+            [START] → route ──┬─(content)→ retrieve → rerank → summarize → [END]
+                              ├─(meta)────→ meta ─────────────────────────→ [END]
+                              └─(chitchat)→ chitchat ─────────────────────→ [END]
+        """
+        builder = StateGraph(MemexState)
+
+        # Router (entry) + non-RAG responders
+        builder.add_node("route", lambda state: _route_node(cast(MemexState, state)))
+
+        # meta may be unavailable (no manifest); if so, treat meta intent as
+        # content so the query still gets a (retrieval-based) answer.
+        if self._meta_responder is not None:
+            # Bind the narrowed (non-None) responder into a local so the closure
+            # captures a concrete MetaResponder, not the Optional attribute.
+            meta_responder = self._meta_responder
+            builder.add_node(
+                "meta",
+                lambda state: _meta_node(cast(MemexState, state), meta_responder),
+            )
+        builder.add_node(
+            "chitchat",
+            lambda state: _chitchat_node(cast(MemexState, state), self._chitchat_responder),
+        )
+
+        # RAG pipeline nodes
+        builder.add_node(
+            "retrieve",
+            lambda state: _retrieve_node(cast(MemexState, state), self._query_agent),
+        )
+        builder.add_node(
+            "rerank",
+            lambda state: _rerank_node(cast(MemexState, state), self._reranker),
+        )
+        builder.add_node(
+            "summarize",
+            lambda state: _summarize_node(cast(MemexState, state), self._summarizer),
+        )
+
+        # Entry → router → conditional branch
+        builder.set_entry_point("route")
+
+        # dict[Hashable, str] (not the inferred dict[str, str]) so it matches the
+        # invariant path_map type LangGraph's add_conditional_edges expects.
+        branch_map: dict[Hashable, str] = {"retrieve": "retrieve", "chitchat": "chitchat"}
+        branch_map["meta"] = "meta" if self._meta_responder is not None else "retrieve"
+        builder.add_conditional_edges("route", _select_branch, branch_map)
+
+        # RAG pipeline edges
+        builder.add_edge("retrieve", "rerank")
+        builder.add_edge("rerank", "summarize")
+        builder.add_edge("summarize", END)
+
+        # Non-RAG branches terminate immediately
+        if self._meta_responder is not None:
+            builder.add_edge("meta", END)
+        builder.add_edge("chitchat", END)
+
+        return builder.compile()
+
+    def run(self, query: str) -> SummarizerResponse:
+        """
+        Run the full query pipeline for a user question.
+
+        Args:
+            query: The user's natural-language question.
+
+        Returns:
+            SummarizerResponse with .text, .sources, and .chunks.
+        """
+        if not query or not query.strip():
+            response = SummarizerResponse(
+                text="Please enter a question.",
+                sources=[],
+            )
+            return response
+
+        log.info(f"MemexGraph running query: '{query[:80]}'")
+
+        initial_state: MemexState = {
+            "query": query.strip(),
+            "intent": QueryIntent.CONTENT.value,
+            "retrieved_chunks": [],
+            "reranked_chunks": [],
+            "response": None,
+            "error": None,
+        }
+
+        final_state = self._graph.invoke(initial_state)
+
+        response = final_state.get("response")
+        
+        if response is None:
+            response = SummarizerResponse(
+                text="No response was generated.",
+                sources=[],
+            )
+
+        log.info(
+            f"MemexGraph complete — "
+            f"sources={response.sources} "
+            f"chars={len(response.text)}"
+        )
+
+        return response
+
+    # ── Streaming + conversational query path ──
+
+    @property
+    def last_chunks(self) -> list[RetrievedChunk]:
+        """Chunks used by the most recent stream() call (for source display)."""
+        return self._last_chunks
+
+    @property
+    def last_sources(self) -> list[str]:
+        """Deduplicated source file names from the most recent stream() call."""
+        return self._last_sources
+
+    def stream(
+        self,
+        query: str,
+        history: list[dict[str, str]] | None = None,
+    ) -> Iterator[str]:
+        """
+        Answer a query, yielding tokens as they are generated.
+
+        Routes exactly like run() (meta / chitchat / content), but for content
+        queries it uses `history` for follow-up rewriting + conversational
+        answers, and streams the answer token-by-token. After the generator is
+        exhausted, `last_chunks` / `last_sources` hold the sources to display.
+
+        Meta and chitchat replies are short and canned, so they're yielded whole.
+        """
+        history = history or []
+        self._last_chunks = []
+        self._last_sources = []
+
+        query = query.strip()
+        if not query:
+            yield "Please enter a question."
+            return
+
+        intent = classify_intent(query)
+        log.info(f"MemexGraph.stream — intent={intent.value}")
+
+        if intent == QueryIntent.META and self._meta_responder is not None:
+            response = self._meta_responder.answer(query)
+            self._last_chunks, self._last_sources = response.chunks, response.sources
+            yield response.text
+            return
+
+        if intent == QueryIntent.CHITCHAT:
+            response = self._chitchat_responder.answer(query)
+            yield response.text
+            return
+
+        # CONTENT — rewrite follow-ups, retrieve, rerank, then stream the answer.
+        search_query = query
+        if history and _looks_like_followup(query):
+            search_query = self._summarizer.rewrite_query(query, history)
+            if search_query != query:
+                log.info(f"Rewrote follow-up → '{search_query[:80]}'")
+
+        try:
+            chunks = self._query_agent.retrieve(search_query)
+            reranked = self._reranker.rerank(search_query, chunks) if chunks else []
+        except Exception as e:
+            log.error(f"stream retrieval failed: {e}")
+            yield f"An error occurred while searching your files: {e}"
+            return
+
+        used = reranked or chunks
+        self._last_chunks = used
+        self._last_sources = sources_from_chunks(used)
+
+        if not used:
+            yield "I couldn't find any relevant content in your files to answer that question."
+            return
+
+        # Answer with the ORIGINAL query (natural phrasing) + history for context.
+        yield from self._summarizer.answer_stream(query, used, history)

@@ -1,0 +1,44 @@
+# Memex - .gitignore
+
+# Runtime data (generated on first launch)
+data/
+
+# Generated evaluation results (keep eval/ harness + corpus + golden)
+eval/results/
+
+# Environment
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Streamlit — keep config.toml (theme), ignore only local secrets
+.streamlit/secrets.toml
+
+# Agent/editor local settings (machine-specific)
+.claude/settings.local.json
+
+# One-off scaffolding that maps this machine's personal folder layout
+discover_directories.py
+discovered_directories.txt
+
+# OS
+.DS_Store
+Thumbs.db

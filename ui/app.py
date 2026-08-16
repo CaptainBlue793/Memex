@@ -1,0 +1,339 @@
+# ─────────────────────────────────────────
+#  Memex — Personal AI Second Brain
+#  ui/app.py
+# ─────────────────────────────────────────
+
+from pathlib import Path
+import os
+import sys
+
+# Add parent directory to path for imports when running directly
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import streamlit as st
+import yaml
+
+from ui.model_setup import (
+    render_model_setup,
+    check_models_configured,
+    get_selected_models,
+    save_model_config,
+)
+from ui.styles import inject_css
+from ui.components import (
+    render_sidebar_header,
+    render_index_status,
+    render_user_message,
+    render_assistant_message,
+    render_source_chips,
+    render_source_chunks,
+    render_empty_state,
+)
+from agents.graph import MemexGraph
+from agents.summarizer import SummarizerResponse
+from agents.memory_updater import MemoryUpdater
+from ingestion.chunker import Chunker
+from ingestion.embedder import Embedder
+from ingestion.watcher import run_full_index, start_watcher
+from storage.manifest import Manifest
+from storage.vector_store import VectorStore
+from utils.logger import get_logger, setup_logger
+
+setup_logger()
+log = get_logger(__name__)
+
+
+# ── Config ──────────────────────────────────────────────────────────
+
+def _load_ui_config() -> dict:
+    p = Path(__file__).resolve().parents[1] / "config.yaml"
+    return yaml.safe_load(p.read_text()).get("ui", {}) if p.exists() else {}
+
+
+def _load_full_config() -> dict:
+    p = Path(__file__).resolve().parents[1] / "config.yaml"
+    cfg: dict = yaml.safe_load(p.read_text()) if p.exists() else {}
+    if check_models_configured():
+        llm, embed = get_selected_models()
+        cfg.setdefault("llm", {})["model"] = llm
+        cfg.setdefault("embedding", {})["model"] = embed
+        os.environ["OLLAMA_MODEL"] = llm
+        os.environ["EMBED_MODEL"] = embed
+    return cfg
+
+
+ui_cfg = _load_ui_config()
+
+# ── Page config — must be first Streamlit call ───────────────────────
+st.set_page_config(
+    page_title = ui_cfg.get("page_title", "Memex"),
+    page_icon  = ui_cfg.get("page_icon",  "◈"),
+    layout     = ui_cfg.get("layout",     "wide"),
+    initial_sidebar_state = "expanded",
+)
+inject_css()
+
+
+# ── Resource initialisation ─────────────────────────────────────────
+
+@st.cache_resource(show_spinner="Loading Memex…")
+def init_resources(llm_model: str | None = None, embed_model: str | None = None):
+    if llm_model:
+        os.environ["OLLAMA_MODEL"] = llm_model
+    if embed_model:
+        os.environ["EMBED_MODEL"] = embed_model
+
+    manifest     = Manifest()
+    manifest.init()
+    vector_store = VectorStore()
+    chunker      = Chunker()
+    embedder     = Embedder()
+    graph        = MemexGraph(embedder, vector_store, manifest)
+
+    log.info("Resources initialised")
+    return dict(manifest=manifest, vector_store=vector_store,
+                chunker=chunker, embedder=embedder, graph=graph)
+
+
+# `embed_model` is a real (hashable) cache key so this re-runs when the user
+# switches embedding models. The underscore-prefixed args are excluded from the
+# key by Streamlit; without `embed_model` the result would be cached once and
+# never rebuilt, leaving the watcher on a stale embedder.
+@st.cache_resource(show_spinner="Indexing your files…")
+def init_index(embed_model, _manifest, _vector_store, _chunker, _embedder):
+    # If the embedding model changed to a different vector size, wipe the old
+    # vectors and force a full re-embed (hash-unchanged files would otherwise be
+    # skipped and left without vectors).
+    was_reset = _vector_store.ensure_dimension(_embedder.embedding_dim)
+    counters = run_full_index(
+        _manifest, _vector_store, _chunker, _embedder, force=was_reset
+    )
+    log.info(f"Index complete: {counters}")
+    return start_watcher(_manifest, _vector_store, _chunker, _embedder)
+
+
+# ── Session state ────────────────────────────────────────────────────
+
+def _init_session():
+    defaults = dict(messages=[], indexing_done=False, setup_complete=False, launch_index_requested=False, show_model_setup=False)
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
+
+
+# ── Sidebar ──────────────────────────────────────────────────────────
+
+def _render_sidebar(
+    manifest: Manifest,
+    vector_store: VectorStore,
+    chunker: Chunker,
+    embedder: Embedder,
+    resources: dict,
+):
+    render_sidebar_header()
+
+    # Change models button at top
+    if st.sidebar.button("⚙  Change models"):
+        st.session_state["show_model_setup"] = True
+        st.session_state["launch_index_requested"] = False
+        st.session_state["llm_selected"] = False
+        st.session_state["embedding_selected"] = False
+        # Force re-indexing after a model switch — otherwise this session's
+        # `indexing_done` flag stays True and init_index never re-runs with the
+        # newly selected embedder.
+        st.session_state["indexing_done"] = False
+        st.rerun()
+
+    st.sidebar.markdown("<br/>", unsafe_allow_html=True)
+
+    # Active models
+    llm_model, embed_model = get_selected_models()
+    st.sidebar.markdown(
+        f"""
+        <div class="memex-section">Models</div>
+        <div class="memex-metric" style="margin-bottom:0.5rem">
+            <div class="memex-metric-label">LLM</div>
+            <div style="font-size:0.8rem;color:#e2e5ea;font-weight:600;
+                        white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                {llm_model}
+            </div>
+        </div>
+        <div class="memex-metric">
+            <div class="memex-metric-label">Embedding</div>
+            <div style="font-size:0.8rem;color:#e2e5ea;font-weight:600;
+                        white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                {embed_model}
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Index stats
+    if ui_cfg.get("show_index_status", True):
+        stats = manifest.stats()
+        stats["vector_chunks"] = vector_store.count()
+        render_index_status(stats)
+
+    # Actions
+    st.sidebar.markdown(
+        '<div class="memex-section">Actions</div>',
+        unsafe_allow_html=True,
+    )
+
+    if st.sidebar.button("↺  Re-index files"):
+        with st.spinner("Re-indexing…"):
+            updater = MemoryUpdater(
+                manifest=manifest,
+                vector_store=vector_store,
+                chunker=chunker,
+                embedder=embedder,
+            )
+            r = updater.reindex_all(force=True)
+        st.sidebar.success(f"{r['indexed']} indexed · {r['failed']} failed")
+
+    if st.sidebar.button("◎  Health check"):
+        updater = MemoryUpdater(
+            manifest=manifest,
+            vector_store=vector_store,
+            chunker=chunker,
+            embedder=embedder,
+        )
+        rpt = updater.health_check()
+        if rpt["status"] == "healthy":
+            st.sidebar.success(f"Healthy · {rpt['manifest_files']} files")
+        else:
+            st.sidebar.warning(f"{rpt['orphaned_files']} orphaned file(s)")
+
+    if st.sidebar.button("✕  Clear chat"):
+        st.session_state.messages = []
+        st.rerun()
+
+    # Footer reflects the active answer backend so the "local" claim stays honest.
+    provider = os.getenv("LLM_PROVIDER", "ollama").lower()
+    footer = (
+        "Claude API · answers sent to cloud"
+        if provider == "claude"
+        else "100% local · no cloud · no telemetry"
+    )
+    st.sidebar.markdown(
+        f'<div style="margin-top:2rem;font-size:0.65rem;color:#6b7079;">{footer}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+# ── Chat ─────────────────────────────────────────────────────────────
+
+def _chat_history(messages, max_turns: int = 6) -> list[dict[str, str]]:
+    """Recent turns as [{'role','content'}] for conversational context."""
+    turns = []
+    for m in messages[-max_turns:]:
+        if m["role"] == "user":
+            turns.append({"role": "user", "content": m["content"]})
+        else:
+            turns.append({"role": "assistant", "content": m["response"].text})
+    return turns
+
+
+def _render_chat(graph: MemexGraph):
+    max_hist    = ui_cfg.get("max_chat_history", 50)
+    show_chunks = ui_cfg.get("show_source_chunks", True)
+
+    if not st.session_state.messages:
+        render_empty_state()
+    else:
+        for msg in st.session_state.messages[-max_hist:]:
+            if msg["role"] == "user":
+                render_user_message(msg["content"])
+            else:
+                render_assistant_message(msg["response"])
+                if show_chunks and msg["response"].chunks:
+                    render_source_chunks(msg["response"].chunks)
+
+    query = st.chat_input("Ask anything about your files…")
+
+    if query:
+        # History = prior turns only (before this new question).
+        history = _chat_history(st.session_state.messages)
+        st.session_state.messages.append({"role": "user", "content": query})
+        render_user_message(query)
+
+        # Stream the answer token-by-token, then show its sources.
+        with st.chat_message("assistant"):
+            answer_text = st.write_stream(graph.stream(query, history))
+            sources = graph.last_sources
+            chunks = graph.last_chunks
+            render_source_chips(sources)
+            if show_chunks and chunks:
+                render_source_chunks(chunks)
+
+        response = SummarizerResponse(text=answer_text, sources=sources, chunks=chunks)
+        st.session_state.messages.append({"role": "assistant", "response": response})
+        st.rerun()
+
+
+# ── Main ─────────────────────────────────────────────────────────────
+
+def main():
+    _init_session()
+
+    # Show model setup if: first run, or user clicked "Change models"
+    if not st.session_state.setup_complete or st.session_state.get("show_model_setup", False):
+        cfg         = _load_full_config()
+        default_llm = cfg.get("llm", {}).get("model", "qwen2.5:7b")
+        default_emb = cfg.get("embedding", {}).get("model", "all-MiniLM-L6-v2")
+
+        st.session_state.setdefault("llm_model",       default_llm)
+        st.session_state.setdefault("embedding_model", default_emb)
+
+        def _on_complete():
+            llm, emb = get_selected_models()
+            save_model_config(llm, emb)
+            st.session_state.setup_complete = True
+            st.session_state.show_model_setup = False
+
+        render_model_setup(callback_on_complete=_on_complete)
+        return
+
+    # Normal app flow - wait for user to click "Launch Index"
+    llm_model, embed_model = get_selected_models()
+
+    if not st.session_state.get("launch_index_requested", False):
+        st.markdown("<br/>", unsafe_allow_html=True)
+        st.info("Click **Launch Index** to start indexing your files.")
+        return
+
+    resources = init_resources(llm_model, embed_model)
+
+    # Extract typed variables — Pylance loses type info when indexing a plain dict
+    manifest:     Manifest     = resources["manifest"]      # type: ignore[assignment]
+    vector_store: VectorStore  = resources["vector_store"]  # type: ignore[assignment]
+    chunker:      Chunker      = resources["chunker"]       # type: ignore[assignment]
+    embedder:     Embedder     = resources["embedder"]      # type: ignore[assignment]
+    graph:        MemexGraph   = resources["graph"]         # type: ignore[assignment]
+
+    if not st.session_state.indexing_done:
+        init_index(embed_model, manifest, vector_store, chunker, embedder)
+        st.session_state.indexing_done = True
+
+    _render_sidebar(manifest, vector_store, chunker, embedder, resources)
+
+    # Page header
+    st.markdown(
+        """
+        <div class="memex-header">
+            <div class="memex-title">◈ Memex</div>
+            <div class="memex-subtitle">
+                Your personal knowledge base · ask anything about your files
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.divider()
+    _render_chat(graph)
+
+
+if __name__ == "__main__":
+    main()

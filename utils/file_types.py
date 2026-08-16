@@ -1,0 +1,116 @@
+# ─────────────────────────────────────────
+#  Memex — Personal AI Second Brain
+#  utils/file_types.py
+#  Maps file extensions to parser strategies. Used by ingestion/parser.py to route files.
+# ─────────────────────────────────────────
+
+from enum import Enum, auto
+from pathlib import Path
+
+
+class ParserStrategy(Enum):
+    PDF = auto()
+    DOCX = auto()
+    PLAIN_TEXT = auto()   # .txt, .md, .py, .html, .json, .csv ....
+    UNSUPPORTED = auto()
+
+
+# Extension → strategy mapping
+EXTENSION_MAP: dict[str, ParserStrategy] = {
+    # PDF
+    ".pdf": ParserStrategy.PDF,
+
+    # Word documents
+    ".docx": ParserStrategy.DOCX,
+    # NOTE: legacy binary ".doc" is intentionally unsupported — python-docx
+    # can only read the modern XML ".docx" format, so ".doc" would always fail.
+
+    # Plain text family
+    ".txt":  ParserStrategy.PLAIN_TEXT,
+    ".md":   ParserStrategy.PLAIN_TEXT,
+    ".rst":  ParserStrategy.PLAIN_TEXT,
+
+    # Code files (treated as plain text)
+    ".py":   ParserStrategy.PLAIN_TEXT,
+    ".js":   ParserStrategy.PLAIN_TEXT,
+    ".ts":   ParserStrategy.PLAIN_TEXT,
+    ".jsx":  ParserStrategy.PLAIN_TEXT,
+    ".tsx":  ParserStrategy.PLAIN_TEXT,
+    ".java": ParserStrategy.PLAIN_TEXT,
+    ".c":    ParserStrategy.PLAIN_TEXT,
+    ".cpp":  ParserStrategy.PLAIN_TEXT,
+    ".go":   ParserStrategy.PLAIN_TEXT,
+    ".rs":   ParserStrategy.PLAIN_TEXT,
+    ".rb":   ParserStrategy.PLAIN_TEXT,
+    ".sh":   ParserStrategy.PLAIN_TEXT,
+    ".yaml": ParserStrategy.PLAIN_TEXT,
+    ".yml":  ParserStrategy.PLAIN_TEXT,
+    ".toml": ParserStrategy.PLAIN_TEXT,
+    # NOTE: ".env" is intentionally NOT indexed — these files routinely hold
+    # API keys/secrets that must never be embedded into the vector store.
+
+    # Data / markup
+    ".csv":  ParserStrategy.PLAIN_TEXT,
+    ".json": ParserStrategy.PLAIN_TEXT,
+    ".html": ParserStrategy.PLAIN_TEXT,
+    ".xml":  ParserStrategy.PLAIN_TEXT,
+}
+
+
+def get_parser_strategy(file_path: str | Path) -> ParserStrategy:
+    """
+    Return the ParserStrategy for a given file path based on its extension.
+
+    Args:
+        file_path: Path to the file (string or Path object).
+
+    Returns:
+        ParserStrategy enum value. If the extension is not recognized, returns ParserStrategy.UNSUPPORTED.
+
+    Example:
+        >>> get_parser_strategy("notes/meeting.pdf")
+        <ParserStrategy.PDF: 1>
+        >>> get_parser_strategy("src/main.py")
+        <ParserStrategy.PLAIN_TEXT: 3>
+    """
+    
+    path=Path(file_path)
+    ext= path.suffix.lower()
+    if ext in EXTENSION_MAP:
+        return EXTENSION_MAP[ext]
+    else:
+        return ParserStrategy.UNSUPPORTED
+
+
+def is_supported(file_path: str | Path) -> bool:
+    """
+    Return True if Memex knows how to parse this file type.
+
+    Example:
+        >>> is_supported("report.pdf")
+        True
+        >>> is_supported("photo.png")
+        False
+    """
+    
+    strategy=get_parser_strategy(file_path)
+    if strategy == ParserStrategy.UNSUPPORTED:
+        return False
+    else:
+        return True
+
+
+def supported_extensions() -> list[str]:
+    """Return a sorted list of all supported file extensions."""
+    
+    result=[]
+    for ext in EXTENSION_MAP:
+        strategy=EXTENSION_MAP[ext]
+        if strategy != ParserStrategy.UNSUPPORTED:
+            result.append(ext)
+    
+    return sorted(result)
+
+
+# Export as a constant for easy importing
+SUPPORTED_EXTENSIONS = set(supported_extensions())

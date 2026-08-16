@@ -1,0 +1,38 @@
+# ─────────────────────────────────────────
+#  Memex — golden evaluation set
+#  Questions over eval/corpus/ with the source that should answer each and
+#  keywords a grounded answer should contain. Keep keywords lenient (single
+#  distinctive words) so the metric rewards grounding, not exact phrasing.
+# ─────────────────────────────────────────
+
+- question: "What loss does CycleGAN use to keep translations faithful?"
+  expected_sources: ["cyclegan.md"]
+  expected_keywords: ["consistency"]
+
+- question: "What is the cycle-consistency loss supposed to guarantee?"
+  expected_sources: ["cyclegan.md"]
+  expected_keywords: ["original"]
+
+- question: "Which database does Memex use to store its embeddings?"
+  expected_sources: ["chromadb.md"]
+  expected_keywords: ["ChromaDB"]
+
+- question: "How does ChromaDB measure similarity between vectors?"
+  expected_sources: ["chromadb.md"]
+  expected_keywords: ["cosine"]
+
+- question: "How do Python decorators change a function's behaviour?"
+  expected_sources: ["decorators.md"]
+  expected_keywords: ["wrap"]
+
+- question: "How does Raft choose a leader?"
+  expected_sources: ["raft.md"]
+  expected_keywords: ["election"]
+
+- question: "What prevents a split vote during Raft leader election?"
+  expected_sources: ["raft.md"]
+  expected_keywords: ["timeout"]
+
+- question: "What three vectors does self-attention compute per token?"
+  expected_sources: ["attention.md"]
+  expected_keywords: ["query", "key", "value"]

@@ -1,0 +1,254 @@
+# ─────────────────────────────────────────
+#  Memex — Personal AI Second Brain
+#  ui/model_setup.py
+#  First-run model selection page.
+# ─────────────────────────────────────────
+
+import streamlit as st
+from pathlib import Path
+
+from utils.model_manager import OllamaManager, EmbeddingManager, validate_models_config
+from utils.logger import get_logger
+
+log = get_logger(__name__)
+
+
+def render_model_setup(callback_on_complete=None) -> bool:
+    """Render model setup page. Returns True when models are ready."""
+    from ui.styles import inject_css
+    inject_css()
+
+    # Hero
+    st.markdown(
+        """
+        <div class="memex-setup-hero">
+            <div style="font-size:2.5rem;margin-bottom:0.75rem">◈</div>
+            <div class="memex-setup-title">Welcome to Memex</div>
+            <div class="memex-setup-sub">
+                Choose your AI models to get started.<br/>
+                Everything runs locally — nothing leaves your machine.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Ollama check
+    ollama_mgr = OllamaManager()
+    if not ollama_mgr.is_ollama_running():
+        st.error(
+            "**Ollama is not running.**  \n"
+            "Start it with `ollama serve` in your terminal, then refresh this page.",
+            icon="⚠️",
+        )
+        st.stop()
+        return False
+
+    st.success("Ollama is running")
+    st.markdown("<br/>", unsafe_allow_html=True)
+
+    # Two-column layout for model selection
+    col_llm, col_embed = st.columns(2, gap="large")
+
+    with col_llm:
+        st.markdown(
+            """
+            <div class="memex-step">
+                <div class="memex-step-num">Step 01</div>
+                <div class="memex-step-title">Language model</div>
+                <div class="memex-step-sub">Generates answers from your files</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        _render_llm_picker(ollama_mgr)
+
+    with col_embed:
+        st.markdown(
+            """
+            <div class="memex-step">
+                <div class="memex-step-num">Step 02</div>
+                <div class="memex-step-title">Embedding model</div>
+                <div class="memex-step-sub">Converts your files into searchable vectors</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        embed_mgr = EmbeddingManager()
+        _render_embed_picker(embed_mgr)
+
+    # Launch button
+    llm_ready   = st.session_state.get("llm_selected", False)
+    embed_ready = st.session_state.get("embedding_selected", False)
+
+    st.markdown("<br/>", unsafe_allow_html=True)
+
+    if llm_ready and embed_ready:
+        col1, col2, col3 = st.columns([1, 2, 1])
+        with col2:
+            if st.button(
+                "Launch Index →",
+                type="primary",
+                use_container_width=True,
+            ):
+                st.session_state["launch_index_requested"] = True
+                if callback_on_complete:
+                    callback_on_complete()
+                st.rerun()
+        return st.session_state.get("launch_index_requested", False)
+    else:
+        st.markdown(
+            '<div style="text-align:center;font-size:0.8rem;color:#8a8f99;">'
+            'Select and confirm both models above to continue'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+        return False
+
+
+def _render_llm_picker(ollama_mgr: OllamaManager) -> None:
+    installed    = ollama_mgr.list_installed_models()
+    recommended  = ollama_mgr.get_recommended_models()
+
+    if installed:
+        with st.expander(f"{len(installed)} model(s) installed", expanded=False):
+            for m in installed:
+                st.caption(f"`{m.name}` — {m.size}")
+
+    # Track recommended names so installed ones can be starred
+    rec_names = {m["name"] for m in recommended}
+
+    options = []
+
+    # 1. All installed models (always shown, regardless of recommended list)
+    for m in installed:
+        rec_mark = "⭐ " if m.name in rec_names else ""
+        label = f"✓ {rec_mark}{m.name} ({m.size})"
+        options.append((label, m.name))
+
+    # 2. Recommended models that are NOT installed yet
+    for model in recommended:
+        already_listed = any(
+            inst.name == model["name"] or inst.name.startswith(model["name"].split(":")[0] + ":")
+            for inst in installed
+        )
+        if not already_listed:
+            rec_mark = "⭐ " if model["recommended"] else ""
+            label = f"{rec_mark}{model['name']} ({model['size']})"
+            options.append((label, model["name"]))
+
+    options.append(("+ Custom model", "custom"))
+
+    selected       = st.selectbox("Model", options, format_func=lambda x: x[0], key="llm_select")
+    selected_model = selected[1] if selected else None
+
+    if selected_model == "custom":
+        selected_model = st.text_input("Model name", placeholder="e.g. llama3:latest", key="llm_custom")
+
+    if not selected_model or selected_model == "custom":
+        return
+
+    is_installed = ollama_mgr.is_model_installed(selected_model)
+
+    if is_installed:
+        st.success(f"`{selected_model}` is ready", )
+        st.session_state["llm_selected"] = True
+        st.session_state["llm_model"]    = selected_model
+    else:
+        size = next((m["size"] for m in recommended if m["name"] == selected_model), "")
+        st.warning(f"Not installed — {size}", icon="⬇")
+        if st.button("Install model", key="btn_llm_install", type="primary"):
+            bar = st.empty()
+            success, msg = ollama_mgr.pull_model(
+                selected_model,
+                lambda m: bar.caption(f"⬇ {m}"),
+            )
+            if success:
+                st.session_state["llm_selected"] = True
+                st.session_state["llm_model"]    = selected_model
+                st.rerun()
+            else:
+                st.error(msg)
+
+
+def _render_embed_picker(embed_mgr: EmbeddingManager) -> None:
+    models  = embed_mgr.get_recommended_models()
+    options = []
+    for m in models:
+        mark     = "✓ " if m["installed"] else ""
+        rec_mark = "⭐ " if m["recommended"] else ""
+        label    = f"{mark}{rec_mark}{m['name']}"
+        options.append((label, m["name"], m["installed"]))
+
+    selected = st.selectbox("Model", options, format_func=lambda x: x[0], key="embed_select")
+
+    if not selected:
+        return
+
+    selected_model = selected[1]
+    is_installed   = selected[2]
+
+    if is_installed:
+        info = embed_mgr.get_model_info(selected_model) or {}
+        dim  = info.get("dimensions", "?")
+        st.success(f"`{selected_model}` · {dim} dim", )
+        st.session_state["embedding_selected"] = True
+        st.session_state["embedding_model"]    = selected_model
+    else:
+        info = embed_mgr.get_model_info(selected_model) or {}
+        st.warning(f"Needs download · {info.get('dimensions','?')} dim", icon="⬇")
+        if st.button("Download model", key="btn_embed_dl", type="primary"):
+            bar = st.empty()
+            success, msg = embed_mgr.download_model(
+                selected_model,
+                lambda m: bar.caption(f"⬇ {m}"),
+            )
+            if success:
+                st.session_state["embedding_selected"] = True
+                st.session_state["embedding_model"]    = selected_model
+                st.rerun()
+            else:
+                st.error(msg)
+
+
+def save_model_config(llm_model: str, embed_model: str) -> None:
+    """Persist selected models to .env only — never touches config.yaml."""
+    import os
+    os.environ["OLLAMA_MODEL"] = llm_model
+    os.environ["EMBED_MODEL"]  = embed_model
+
+    env_path = Path(__file__).resolve().parents[1] / ".env"
+    lines    = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    updated  = {}
+    new_lines = []
+
+    for line in lines:
+        if line.startswith("OLLAMA_MODEL="):
+            new_lines.append(f"OLLAMA_MODEL={llm_model}")
+            updated["OLLAMA_MODEL"] = True
+        elif line.startswith("EMBED_MODEL="):
+            new_lines.append(f"EMBED_MODEL={embed_model}")
+            updated["EMBED_MODEL"] = True
+        else:
+            new_lines.append(line)
+
+    if "OLLAMA_MODEL" not in updated:
+        new_lines.append(f"OLLAMA_MODEL={llm_model}")
+    if "EMBED_MODEL" not in updated:
+        new_lines.append(f"EMBED_MODEL={embed_model}")
+
+    env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    log.info(f"Saved to .env — LLM={llm_model} Embed={embed_model}")
+
+
+def check_models_configured() -> bool:
+    return (
+        st.session_state.get("llm_selected", False) and
+        st.session_state.get("embedding_selected", False)
+    )
+
+
+def get_selected_models() -> tuple[str, str]:
+    llm   = st.session_state.get("llm_model",       "qwen2.5:7b")
+    embed = st.session_state.get("embedding_model",  "all-MiniLM-L6-v2")
+    return llm, embed

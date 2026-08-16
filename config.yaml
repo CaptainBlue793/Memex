@@ -1,0 +1,205 @@
+
+# ─────────────────────────────────────────
+#  Memex — Personal AI Second Brain
+#  config.yaml
+#  Central configuration for all layers.
+#  Values here can be overridden by .env.
+# ─────────────────────────────────────────
+
+
+# ── Watched directories ────────────────────
+# Add any folder on your machine you want Memex to index.
+# Use absolute paths. Subdirectories are included automatically.
+watch:
+  directories:
+    # Whole user profile. The scanner PRUNES the directories listed under
+    # `exclude_dirs` during traversal (it never descends into them), skips
+    # junctions/symlinks to avoid loops, and skips cloud-only OneDrive
+    # placeholder files so it doesn't force-download them. Even so, expect the
+    # first index to take a while and produce a large vector store.
+    - C:/Users/StarBlue
+
+    # (These specific folders are all under the profile above, kept for
+    #  reference / if you ever want to narrow the scope back down.)
+    # - C:/Users/StarBlue/CycleGAN
+    # - C:/Users/StarBlue/OneDrive/Desktop/Software Development/Project X
+    # - C:/Users/StarBlue/OneDrive/Desktop/Academics/NLP
+    # - C:/Users/StarBlue/HuggingFace Projects/ArxivLens
+
+  # Directory NAMES pruned during the walk — the scanner never enters these,
+  # which is what keeps a whole-profile scan fast and safe (AppData alone holds
+  # hundreds of thousands of cache/app files, plus junction loops).
+  exclude_dirs:
+    - AppData
+    - Application Data           # legacy junction → AppData (loops)
+    - Local Settings
+    - anaconda3
+    - miniconda3
+    - .conda
+    - .cache
+    - .venv
+    - venv
+    - env
+    - node_modules
+    - site-packages
+    - __pycache__
+    - .git
+    - .svn
+    - .hg
+    - conda-meta
+    - pkgs
+    - .idea
+    - .vscode
+    - .vs
+    - .npm
+    - .nuget
+    - .gradle
+    - .m2
+    - .cargo
+    - .rustup
+    - .ipynb_checkpoints
+    - .pytest_cache
+    - .mypy_cache
+    - OneDriveTemp
+    - Temp
+    - tmp
+    - .Trash
+    - $Recycle.Bin
+    # Secret stores — never traverse
+    - .ssh
+    - .aws
+    - .azure
+    - .gcloud
+    - .kube
+    - .docker
+
+  # File/path globs to always ignore (matched with forward slashes).
+  exclude:
+    - "**/*.pyc"
+    - "**/data/**"          # generated data dirs (incl. Memex's own)
+    - "**/package-lock.json"
+    # Memex's own source — indexing it pollutes retrieval about "indexing/chunks"
+    - "C:/Users/StarBlue/OneDrive/Desktop/Software Development/Memex/**"
+    # Secrets — never index credentials into the vector store
+    - "**/.env"
+    - "**/.env.*"
+    - "**/*.pem"
+    - "**/*.key"
+    - "**/*.pfx"
+    - "**/*.p12"
+    - "**/*.keystore"
+    - "**/id_rsa*"
+    - "**/id_ed25519*"
+    - "**/credentials"
+    - "**/*secret*"
+    - "**/*password*"
+
+# ── Chunking ───────────────────────────────
+chunking:
+  chunk_size: 800          # characters per chunk
+  chunk_overlap: 100        # overlap between consecutive chunks
+  separators:               # tried in order; falls back to next if not found
+    - "\n\n"
+    - "\n"
+    - ". "
+    - " "
+    - ""
+
+
+# ── Embedding ──────────────────────────────
+embedding:
+  model: "BAAI/bge-m3"                 # from .env EMBED_MODEL if set — top-tier retrieval (1024-dim)
+  device: "cuda"                       # cpu | cuda — use the GPU for the big index + queries
+  batch_size: 32                       # chunks embedded per batch
+  normalize_embeddings: true
+
+
+# ── Vector store (ChromaDB) ────────────────
+vector_store:
+  collection_name: "memex"
+  distance_metric: "cosine"           # cosine | l2 | ip
+  top_k: 50                           # chunks retrieved before re-ranking (wider net → better reranker input)
+
+
+# ── Retrieval ──────────────────────────────
+retrieval:
+  hybrid: true      # fuse dense (vector) + sparse (BM25 keyword) search — catches
+                    # exact names/codes/filenames that embeddings alone miss
+  rrf_k: 60         # Reciprocal Rank Fusion constant (higher = flatter weighting)
+
+
+# ── Re-ranking ─────────────────────────────
+reranker:
+  model: "BAAI/bge-reranker-v2-m3"    # from .env RERANKER_MODEL if set — strong cross-encoder, pairs with bge-m3
+  top_n: 8                            # chunks passed to LLM after re-ranking
+
+
+# ── LLM (answer generation) ────────────────
+llm:
+  # Which backend generates the final answer:
+  #   "ollama" → local model (private, offline, no cost) — the default
+  #   "claude" → Anthropic API (higher quality, but sends the retrieved chunks
+  #              to the cloud, so it is NOT local; needs ANTHROPIC_API_KEY)
+  # Override with LLM_PROVIDER in .env.
+  provider: "ollama"
+
+  # ── Local backend (Ollama) ──
+  host: "http://localhost:11434"       # from .env OLLAMA_HOST if set
+  model: "qwen3:14b"                       # from .env OLLAMA_MODEL if set
+  temperature: 0.1                     # low = more factual, less creative
+  max_tokens: 2048
+
+  # ── Cloud backend (Claude API) — used only when provider = "claude" ──
+  claude:
+    model: "claude-opus-4-8"           # from .env CLAUDE_MODEL if set
+    max_tokens: 2048
+  # System prompt injected before every query
+  system_prompt: |
+    You are Memex, a personal knowledge assistant that answers from the user's
+    own files.
+
+    Rules:
+    - Answer using ONLY the context provided below. Never invent facts that
+      aren't in the context.
+    - Write a clear, direct, well-structured answer. Use short paragraphs or
+      bullet points when it helps. Match the user's language and tone.
+    - Synthesize across multiple sources when they're relevant — don't just
+      quote one chunk.
+    - Cite the source file name(s) you used, e.g. "(source: notes.md)".
+    - If the context only partially answers, give what you can and say what's
+      missing. If it contains nothing relevant, say so plainly and suggest the
+      user rephrase with more specific terms — do not guess.
+    - Be concise. Don't pad the answer or restate the question.
+
+
+# ── Storage ────────────────────────────────
+storage:
+  data_dir: "data"                     # relative to project root
+  chroma_dir: "data/chroma"
+  manifest_db: "data/manifest.db"
+  chunk_cache_dir: "data/chunks"
+
+
+# ── Watcher ────────────────────────────────
+watcher:
+  debounce_seconds: 2                  # wait before re-indexing a rapidly changing file
+  poll_interval_seconds: 1             # how often watchdog polls (for non-native OS events)
+
+
+# ── Logging ────────────────────────────────
+logging:
+  level: "INFO"                        # from .env LOG_LEVEL if set
+  log_to_file: true
+  log_file: "data/memex.log"
+  rotation: "10 MB"                    # rotate log when it hits 10MB
+  retention: "7 days"
+
+
+# ── Streamlit UI ───────────────────────────
+ui:
+  page_title: "Memex"
+  page_icon: "images/brain.png"
+  layout: "wide"
+  max_chat_history: 50                 # messages kept in session state
+  show_source_chunks: true             # show retrieved chunks below each answer
+  show_index_status: true              # sidebar panel showing indexed file count

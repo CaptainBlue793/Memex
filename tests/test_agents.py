@@ -1,0 +1,513 @@
+# ─────────────────────────────────────────
+#  Memex — Personal AI Second Brain
+#  tests/test_agents.py
+#  End-to-end tests for the agent pipeline.
+#  Uses mocks for the LLM (Ollama) and real
+#  local models for embedding and re-ranking.
+# ─────────────────────────────────────────
+
+import pytest
+from unittest.mock import MagicMock, patch
+
+from agents.query_agent import QueryAgent, RetrievedChunk
+from agents.reranker import ReRanker
+from agents.summarizer import Summarizer, SummarizerResponse
+from agents.graph import MemexGraph
+from agents.router import (
+    QueryIntent,
+    classify_intent,
+    MetaResponder,
+    ChitchatResponder,
+)
+from ingestion.chunker import Chunk
+from ingestion.embedder import Embedder
+from storage.manifest import Manifest
+from storage.vector_store import VectorStore
+
+import random
+import math
+
+DIM = 384
+
+
+def _random_vector() -> list[float]:
+    vec = [random.gauss(0, 1) for _ in range(DIM)]
+    mag = math.sqrt(sum(v ** 2 for v in vec))
+    return [v / mag for v in vec]
+
+
+def _make_chunk(text: str, idx: int = 0, fname: str = "test.md") -> RetrievedChunk:
+    return RetrievedChunk(
+        id=f"id-{idx}",
+        text=text,
+        file_path=f"/docs/{fname}",
+        file_name=fname,
+        extension=".md",
+        chunk_index=idx,
+        char_count=len(text),
+        distance=0.1 + idx * 0.05,
+    )
+
+
+# ── QueryAgent ─────────────────────────────
+
+class TestQueryAgent:
+
+    @pytest.fixture
+    def mock_embedder(self):
+        emb = MagicMock(spec=Embedder)
+        emb.embed_query.return_value = _random_vector()
+        return emb
+
+    @pytest.fixture
+    def mock_vector_store(self):
+        vs = MagicMock(spec=VectorStore)
+        vs.query.return_value = [
+            {
+                "id": "id-1",
+                "document": "LangGraph is great for multi-agent systems.",
+                "metadata": {
+                    "file_path": "/docs/notes.md",
+                    "file_name": "notes.md",
+                    "extension": ".md",
+                    "chunk_index": 0,
+                    "char_count": 43,
+                },
+                "distance": 0.12,
+            }
+        ]
+        return vs
+
+    def test_retrieve_returns_list(self, mock_embedder, mock_vector_store):
+        agent = QueryAgent(mock_embedder, mock_vector_store)
+        result = agent.retrieve("what is LangGraph?")
+        assert isinstance(result, list)
+
+    def test_retrieve_returns_retrieved_chunks(self, mock_embedder, mock_vector_store):
+        agent = QueryAgent(mock_embedder, mock_vector_store)
+        result = agent.retrieve("what is LangGraph?")
+        assert all(isinstance(c, RetrievedChunk) for c in result)
+
+    def test_retrieve_calls_embed_query(self, mock_embedder, mock_vector_store):
+        agent = QueryAgent(mock_embedder, mock_vector_store)
+        agent.retrieve("test query")
+        mock_embedder.embed_query.assert_called_once_with("test query")
+
+    def test_retrieve_empty_query_returns_empty(self, mock_embedder, mock_vector_store):
+        agent = QueryAgent(mock_embedder, mock_vector_store)
+        result = agent.retrieve("")
+        assert result == []
+
+    def test_retrieve_chunk_fields(self, mock_embedder, mock_vector_store):
+        agent = QueryAgent(mock_embedder, mock_vector_store)
+        result = agent.retrieve("LangGraph")
+        chunk = result[0]
+        assert chunk.id == "id-1"
+        assert chunk.file_name == "notes.md"
+        assert chunk.distance == 0.12
+        assert "LangGraph" in chunk.text
+
+
+# ── ReRanker ───────────────────────────────
+
+class TestReRanker:
+
+    @pytest.fixture(scope="class")
+    def reranker(self):
+        return ReRanker()
+
+    @pytest.fixture
+    def sample_chunks(self):
+        return [
+            _make_chunk("Memex indexes all your local files using embeddings.", 0),
+            _make_chunk("The weather in Paris is usually mild in spring.", 1),
+            _make_chunk("ChromaDB is a vector database for semantic search.", 2),
+            _make_chunk("Python decorators wrap functions with extra behaviour.", 3),
+            _make_chunk("LangGraph builds agent pipelines with typed state.", 4),
+        ]
+
+    def test_rerank_returns_list(self, reranker, sample_chunks):
+        result = reranker.rerank("how does Memex index files?", sample_chunks)
+        assert isinstance(result, list)
+
+    def test_rerank_returns_top_n(self, reranker, sample_chunks):
+        result = reranker.rerank("how does Memex index files?", sample_chunks, top_n=3)
+        assert len(result) == 3
+
+    def test_rerank_empty_chunks_returns_empty(self, reranker):
+        result = reranker.rerank("query", [])
+        assert result == []
+
+    def test_rerank_returns_retrieved_chunks(self, reranker, sample_chunks):
+        result = reranker.rerank("vector search", sample_chunks)
+        assert all(isinstance(c, RetrievedChunk) for c in result)
+
+    def test_rerank_surfaces_relevant_chunk(self, reranker, sample_chunks):
+        """The most relevant chunk should rank higher than the weather chunk."""
+        result = reranker.rerank("Memex file indexing embeddings", sample_chunks, top_n=2)
+        top_texts = [c.text for c in result]
+        # The weather chunk should NOT be in the top 2 for this query
+        assert not any("Paris" in t or "weather" in t for t in top_texts)
+
+
+# ── Summarizer ─────────────────────────────
+
+class TestSummarizer:
+
+    @pytest.fixture
+    def sample_chunks(self):
+        return [
+            _make_chunk("Memex uses ChromaDB to store vector embeddings.", 0, "architecture.md"),
+            _make_chunk("LangGraph orchestrates the agent pipeline.", 1, "architecture.md"),
+        ]
+
+    def _ollama_summarizer(self, reply: str | None = None) -> Summarizer:
+        """A Summarizer wired to the Ollama backend with a mocked LLM."""
+        s = Summarizer.__new__(Summarizer)
+        s.provider = "ollama"
+        s.system_prompt = "You are Memex."
+        s._llm = MagicMock()
+        if reply is not None:
+            s._llm.invoke.return_value = reply
+        return s
+
+    def test_summarizer_returns_response(self, sample_chunks):
+        summarizer = self._ollama_summarizer("Memex uses ChromaDB and LangGraph.")
+        response = summarizer.answer("how does Memex work?", sample_chunks)
+        assert isinstance(response, SummarizerResponse)
+        assert isinstance(response.text, str)
+        assert len(response.text) > 0
+
+    def test_summarizer_empty_chunks_returns_fallback(self):
+        summarizer = self._ollama_summarizer()
+        response = summarizer.answer("any question", [])
+        assert "couldn't find" in response.text.lower() or len(response.text) > 0
+        assert response.sources == []
+
+    def test_summarizer_response_has_sources(self, sample_chunks):
+        summarizer = self._ollama_summarizer("Answer from Memex.")
+        response = summarizer.answer("how does Memex work?", sample_chunks)
+        assert "architecture.md" in response.sources
+
+    def test_summarizer_stream_yields_tokens(self, sample_chunks):
+        summarizer = self._ollama_summarizer()
+        summarizer._llm.stream.return_value = iter(["Memex ", "uses ", "ChromaDB."])
+        tokens = list(summarizer.answer_stream("how does Memex work?", sample_chunks))
+        assert "".join(tokens) == "Memex uses ChromaDB."
+
+    def test_summarizer_stream_empty_chunks_fallback(self):
+        summarizer = self._ollama_summarizer()
+        tokens = list(summarizer.answer_stream("q", []))
+        assert "couldn't find" in "".join(tokens).lower()
+
+    def test_rewrite_query_no_history_unchanged(self):
+        summarizer = self._ollama_summarizer()
+        assert summarizer.rewrite_query("what is X?", None) == "what is X?"
+
+    def test_rewrite_query_with_history(self):
+        summarizer = self._ollama_summarizer()
+        summarizer._llm.invoke.return_value = '"What does the CycleGAN project do?"'
+        history = [
+            {"role": "user", "content": "Tell me about CycleGAN"},
+            {"role": "assistant", "content": "It's an image translation model."},
+        ]
+        out = summarizer.rewrite_query("what does it do?", history)
+        assert out == "What does the CycleGAN project do?"   # quotes stripped
+        summarizer._llm.invoke.assert_called_once()
+
+    def test_answer_passes_history_to_prompt(self, sample_chunks):
+        summarizer = self._ollama_summarizer("ok")
+        history = [{"role": "user", "content": "earlier question"}]
+        summarizer.answer("follow up", sample_chunks, history=history)
+        prompt = summarizer._llm.invoke.call_args.args[0]
+        assert "CONVERSATION SO FAR" in prompt and "earlier question" in prompt
+
+    def test_summarizer_claude_backend(self, sample_chunks):
+        """The Claude backend calls the Anthropic client and returns its text."""
+        block = MagicMock()
+        block.type = "text"
+        block.text = "Memex uses ChromaDB (source: architecture.md)."
+        message = MagicMock()
+        message.content = [block]
+
+        summarizer = Summarizer.__new__(Summarizer)
+        summarizer.provider = "claude"
+        summarizer.system_prompt = "You are Memex."
+        summarizer._model = "claude-opus-4-8"
+        summarizer._max_tokens = 2048
+        summarizer._client = MagicMock()
+        summarizer._client.messages.create.return_value = message
+
+        response = summarizer.answer("how does Memex work?", sample_chunks)
+
+        assert response.text == "Memex uses ChromaDB (source: architecture.md)."
+        assert "architecture.md" in response.sources
+        # The configured model + a system prompt were passed to the API call
+        kwargs = summarizer._client.messages.create.call_args.kwargs
+        assert kwargs["model"] == "claude-opus-4-8"
+        assert "context" in kwargs["messages"][0]["content"].lower()
+
+
+# ── Full pipeline (MemexGraph) ─────────────
+
+class TestMemexGraph:
+
+    @pytest.fixture
+    def graph(self, tmp_path):
+        """
+        Build a MemexGraph with a real embedder + temp VectorStore,
+        but mock the LLM to avoid needing Ollama during tests.
+        """
+        embedder = Embedder()
+        vector_store = VectorStore(chroma_dir=tmp_path / "chroma")
+
+        # Seed with one document
+        vector_store.upsert(
+            ids=["seed-1"],
+            embeddings=[embedder.embed_query("Memex indexes local files with ChromaDB")],
+            documents=["Memex indexes local files with ChromaDB and sentence-transformers."],
+            metadatas=[{
+                "file_path": "/docs/memex.md",
+                "file_name": "memex.md",
+                "extension": ".md",
+                "chunk_index": 0,
+                "char_count": 60,
+            }],
+        )
+
+        # Real (lightweight) manifest so the meta branch has stats to report.
+        manifest = Manifest(db_path=tmp_path / "manifest.db")
+        manifest.init()
+        manifest.upsert_file("/docs/memex.md", "h", 60, ".md", 1)
+
+        graph = MemexGraph.__new__(MemexGraph)
+        graph._query_agent = QueryAgent(embedder, vector_store, manifest)
+        graph._reranker = ReRanker()
+
+        # Mock summarizer — the graph calls .answer() (run) and .answer_stream()
+        # / .rewrite_query() (stream). Fresh iterator per call via side_effect.
+        mock_summarizer = MagicMock(spec=Summarizer)
+        mock_summarizer.answer.return_value = SummarizerResponse(
+            text="Memex uses ChromaDB to store embeddings.",
+            sources=["memex.md"],
+            chunks=[],
+        )
+        mock_summarizer.answer_stream.side_effect = lambda *a, **k: iter(
+            ["Memex ", "uses ", "ChromaDB."]
+        )
+        mock_summarizer.rewrite_query.side_effect = lambda q, h: q
+        graph._summarizer = mock_summarizer
+        graph._meta_responder = MetaResponder(manifest, vector_store)
+        graph._chitchat_responder = ChitchatResponder()
+        graph._graph = graph._build_graph()
+
+        return graph
+
+    def test_graph_run_returns_response(self, graph):
+        response = graph.run("how does Memex store embeddings?")
+        assert isinstance(response, SummarizerResponse)
+
+    def test_graph_response_has_text(self, graph):
+        response = graph.run("what is ChromaDB used for?")
+        assert isinstance(response.text, str)
+        assert len(response.text) > 0
+
+    def test_graph_response_has_sources(self, graph):
+        response = graph.run("how does Memex work?")
+        assert isinstance(response.sources, list)
+
+    def test_graph_empty_query_returns_gracefully(self, graph):
+        response = graph.run("")
+        assert isinstance(response, SummarizerResponse)
+        assert len(response.text) > 0
+
+    def test_graph_meta_query_uses_manifest(self, graph):
+        # A meta question is answered from the manifest, bypassing retrieval.
+        response = graph.run("how many files did you index?")
+        assert isinstance(response, SummarizerResponse)
+        assert "file" in response.text.lower()
+
+    # ── Streaming path ─────────────────────
+
+    def test_graph_stream_content(self, graph):
+        tokens = list(graph.stream("what is ChromaDB used for?"))
+        assert "".join(tokens) == "Memex uses ChromaDB."   # streamed tokens joined
+        assert graph.last_chunks                            # retrieval ran
+        assert isinstance(graph.last_sources, list)
+
+    def test_graph_stream_meta(self, graph):
+        tokens = list(graph.stream("how many files did you index?"))
+        assert "file" in "".join(tokens).lower()
+        assert graph.last_sources == []                     # meta has no sources
+
+    def test_graph_stream_chitchat(self, graph):
+        tokens = list(graph.stream("hi"))
+        assert len("".join(tokens)) > 0
+        assert graph.last_chunks == []                      # chitchat skips retrieval
+
+    def test_graph_stream_empty_query(self, graph):
+        tokens = list(graph.stream("   "))
+        assert "".join(tokens).strip()                      # graceful message
+
+    def test_graph_stream_rewrites_followup(self, graph):
+        history = [
+            {"role": "user", "content": "Tell me about ChromaDB"},
+            {"role": "assistant", "content": "It's a vector database."},
+        ]
+        list(graph.stream("what is it used for?", history))
+        # "what is it used for?" is a follow-up → rewrite_query was invoked
+        graph._summarizer.rewrite_query.assert_called_once()
+
+    def test_graph_chitchat_query(self, graph):
+        response = graph.run("hi")
+        assert isinstance(response, SummarizerResponse)
+        assert response.sources == []
+        assert len(response.text) > 0
+
+
+# ── Router / intent classification ─────────
+
+class TestRouter:
+
+    @pytest.mark.parametrize("q", [
+        "what did I write about Python decorators?",
+        "summarize my notes on CycleGAN",
+        "how do I run project X",
+        "what files mention transformers",     # topic connector → content, not meta
+    ])
+    def test_content_intent(self, q):
+        assert classify_intent(q) == QueryIntent.CONTENT
+
+    @pytest.mark.parametrize("q", [
+        "how many files did you index?",
+        "how many documents do you have",
+        "what files do you know about?",
+        "what file types have you indexed",
+        "when did you last index",
+        "index status",
+    ])
+    def test_meta_intent(self, q):
+        assert classify_intent(q) == QueryIntent.META
+
+    @pytest.mark.parametrize("q", [
+        "hi",
+        "hello there",
+        "what can you do?",
+        "who are you",
+        "how does memex work",
+        "thanks",
+    ])
+    def test_chitchat_intent(self, q):
+        assert classify_intent(q) == QueryIntent.CHITCHAT
+
+    def test_meta_responder_reports_counts(self, tmp_path):
+        m = Manifest(db_path=tmp_path / "m.db")
+        m.init()
+        m.upsert_file("/a/notes.md", "h1", 10, ".md", 1)
+        m.upsert_file("/a/main.py", "h2", 20, ".py", 2)
+        vs = MagicMock(spec=VectorStore)
+        resp = MetaResponder(m, vs).answer("how many files did you index?")
+        assert "2" in resp.text
+        assert resp.sources == []
+
+    def test_meta_responder_empty_index(self, tmp_path):
+        m = Manifest(db_path=tmp_path / "m.db")
+        m.init()
+        vs = MagicMock(spec=VectorStore)
+        resp = MetaResponder(m, vs).answer("how many files?")
+        assert "haven't indexed" in resp.text.lower()
+
+    def test_chitchat_responder_capability(self):
+        resp = ChitchatResponder().answer("what can you do?")
+        assert "Memex" in resp.text
+        assert len(resp.text) > 0
+
+
+# ── Hybrid retrieval (dense + BM25 + RRF) ──
+
+class TestHybridRetrieval:
+
+    def _manifest_with_chunks(self, tmp_path) -> Manifest:
+        m = Manifest(db_path=tmp_path / "m.db")
+        m.init()
+        fid = m.upsert_file("/docs/api.md", "h", 100, ".md", 2)
+        m.upsert_chunks(
+            file_id=fid,
+            chroma_ids=["c1", "c2"],
+            char_counts=[60, 40],
+            texts=[
+                "The CycleGAN model uses cycle-consistency loss for image translation.",
+                "Bananas are a good source of potassium.",
+            ],
+        )
+        return m
+
+    def test_keyword_search_finds_term(self, tmp_path):
+        m = self._manifest_with_chunks(tmp_path)
+        ids = [cid for cid, _ in m.keyword_search("cycle-consistency loss", top_k=5)]
+        assert "c1" in ids
+        assert "c2" not in ids           # unrelated chunk not matched
+
+    def test_keyword_search_empty_on_no_match(self, tmp_path):
+        m = self._manifest_with_chunks(tmp_path)
+        assert m.keyword_search("xyzzy nonexistentterm", top_k=5) == []
+
+    def test_keyword_search_survives_reindex(self, tmp_path):
+        m = self._manifest_with_chunks(tmp_path)
+        # Re-index the same file with new content — old FTS rows must be replaced.
+        fid = m.upsert_file("/docs/api.md", "h2", 100, ".md", 1)
+        m.upsert_chunks(
+            file_id=fid, chroma_ids=["c3"], char_counts=[30],
+            texts=["Completely new content about quantum computing."],
+        )
+        assert m.keyword_search("cycle-consistency", 5) == []          # old gone
+        assert [c for c, _ in m.keyword_search("quantum computing", 5)] == ["c3"]
+
+    def test_keyword_search_cleared_on_delete(self, tmp_path):
+        m = self._manifest_with_chunks(tmp_path)
+        m.delete_file("/docs/api.md")
+        assert m.keyword_search("cyclegan", 5) == []
+
+    def test_rrf_fuses_ranks(self):
+        # "b" is high in both lists → tops the fused ranking; union is preserved.
+        fused = QueryAgent._rrf(["a", "b", "c"], ["b", "d"], k=60, limit=10)
+        assert fused[0] == "b"
+        assert set(fused) == {"a", "b", "c", "d"}
+
+    def test_hybrid_retrieve_fuses_and_hydrates(self, tmp_path):
+        m = self._manifest_with_chunks(tmp_path)
+
+        emb = MagicMock(spec=Embedder)
+        emb.embed_query.return_value = _random_vector()
+
+        vs = MagicMock(spec=VectorStore)
+        vs.top_k = 10
+        vs.query.return_value = [
+            {"id": "d1", "document": "dense only", "metadata": {"file_name": "d.md"}, "distance": 0.1},
+            {"id": "c1", "document": "cyclegan doc", "metadata": {"file_name": "api.md"}, "distance": 0.2},
+        ]
+        # c2 is found only by keyword search → must be hydrated from the store
+        vs.get_by_ids.return_value = {
+            "c2": {"document": "banana doc", "metadata": {"file_name": "api.md"}}
+        }
+
+        agent = QueryAgent(emb, vs, m)
+        assert agent.hybrid is True
+
+        chunks = agent.retrieve("cyclegan potassium")   # matches c1 + c2 in FTS
+        ids = {c.id for c in chunks}
+        assert {"c1", "d1", "c2"} <= ids
+        vs.get_by_ids.assert_called_once()   # the sparse-only chunk was hydrated
+
+    def test_dense_only_when_no_manifest(self, tmp_path):
+        emb = MagicMock(spec=Embedder)
+        emb.embed_query.return_value = _random_vector()
+        vs = MagicMock(spec=VectorStore)
+        vs.query.return_value = [
+            {"id": "d1", "document": "x", "metadata": {"file_name": "d.md"}, "distance": 0.1},
+        ]
+        agent = QueryAgent(emb, vs, manifest=None)
+        assert agent.hybrid is False
+        chunks = agent.retrieve("anything")
+        assert [c.id for c in chunks] == ["d1"]
+        vs.get_by_ids.assert_not_called()

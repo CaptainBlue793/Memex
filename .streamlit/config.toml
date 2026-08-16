@@ -1,0 +1,11 @@
+# ─────────────────────────────────────────
+#  Memex — Streamlit theme
+#  Just Streamlit's built-in dark theme. Simple and consistent —
+#  native widgets and the custom components share one default palette.
+# ─────────────────────────────────────────
+
+[theme]
+base = "dark"
+
+[browser]
+gatherUsageStats = false
