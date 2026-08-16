@@ -7,9 +7,16 @@
 # ─────────────────────────────────────────
 
 import pytest
+from pathlib import Path, PurePath
 from unittest.mock import MagicMock, patch
 
-from agents.query_agent import QueryAgent, RetrievedChunk
+from agents.query_agent import (
+    QueryAgent,
+    RetrievalFilters,
+    RetrievedChunk,
+    _FILTER_POOL_FACTOR,
+    _apply_post_filters,
+)
 from agents.reranker import ReRanker
 from agents.summarizer import Summarizer, SummarizerResponse
 from agents.graph import MemexGraph
@@ -23,9 +30,12 @@ from ingestion.chunker import Chunk
 from ingestion.embedder import Embedder
 from storage.manifest import Manifest
 from storage.vector_store import VectorStore
+from ui.components import linkify_citations
 
-import random
 import math
+import os
+import random
+import time
 
 DIM = 384
 
@@ -511,3 +521,215 @@ class TestHybridRetrieval:
         chunks = agent.retrieve("anything")
         assert [c.id for c in chunks] == ["d1"]
         vs.get_by_ids.assert_not_called()
+
+
+# ── Retrieval filters (type / folder / modified date) ──
+
+def _chunk_at(path: Path, ext: str = ".md", idx: int = 0) -> RetrievedChunk:
+    """A chunk pointing at a real file on disk, so mtime filters can be tested."""
+    return RetrievedChunk(
+        id=f"id-{path.name}-{idx}",
+        text="body",
+        file_path=str(path),
+        file_name=path.name,
+        extension=ext,
+        chunk_index=idx,
+        char_count=4,
+        distance=0.1,
+    )
+
+
+class TestRetrievalFilters:
+
+    def test_default_is_inactive(self):
+        assert RetrievalFilters().active is False
+
+    @pytest.mark.parametrize("kwargs", [
+        {"extensions": (".md",)},
+        {"folders": ("/docs",)},
+        {"modified_after": 1_700_000_000.0},
+    ])
+    def test_any_field_activates(self, kwargs):
+        assert RetrievalFilters(**kwargs).active is True
+
+    def test_extension_filter_keeps_only_matching(self, tmp_path):
+        md, py = tmp_path / "a.md", tmp_path / "b.py"
+        md.write_text("x"), py.write_text("y")
+        chunks = [_chunk_at(md, ".md"), _chunk_at(py, ".py")]
+
+        kept = _apply_post_filters(chunks, RetrievalFilters(extensions=(".md",)))
+        assert [c.file_name for c in kept] == ["a.md"]
+
+    def test_extension_filter_is_case_insensitive(self, tmp_path):
+        f = tmp_path / "a.MD"
+        f.write_text("x")
+        kept = _apply_post_filters([_chunk_at(f, ".MD")], RetrievalFilters(extensions=(".md",)))
+        assert len(kept) == 1
+
+    def test_folder_filter_matches_nested_files(self, tmp_path):
+        keep_dir = tmp_path / "notes" / "deep"
+        keep_dir.mkdir(parents=True)
+        other = tmp_path / "other"
+        other.mkdir()
+        inside, outside = keep_dir / "in.md", other / "out.md"
+        inside.write_text("x"), outside.write_text("y")
+
+        kept = _apply_post_filters(
+            [_chunk_at(inside), _chunk_at(outside)],
+            RetrievalFilters(folders=(str(tmp_path / "notes"),)),
+        )
+        assert [c.file_name for c in kept] == ["in.md"]
+
+    def test_modified_after_drops_old_files(self, tmp_path):
+        old, new = tmp_path / "old.md", tmp_path / "new.md"
+        old.write_text("x"), new.write_text("y")
+        # Backdate `old` a week; the cutoff sits a day ago.
+        week_ago = time.time() - 7 * 86400
+        os.utime(old, (week_ago, week_ago))
+
+        kept = _apply_post_filters(
+            [_chunk_at(old), _chunk_at(new)],
+            RetrievalFilters(modified_after=time.time() - 86400),
+        )
+        assert [c.file_name for c in kept] == ["new.md"]
+
+    def test_missing_file_fails_date_filter(self, tmp_path):
+        """A file deleted since indexing has no mtime — it can't satisfy the filter."""
+        ghost = _chunk_at(tmp_path / "gone.md")
+        kept = _apply_post_filters([ghost], RetrievalFilters(modified_after=0.0))
+        assert kept == []
+
+    def test_filters_preserve_rank_order(self, tmp_path):
+        files = []
+        for i in range(4):
+            f = tmp_path / f"f{i}.md"
+            f.write_text("x")
+            files.append(f)
+        chunks = [_chunk_at(f, ".md", i) for i, f in enumerate(files)]
+
+        kept = _apply_post_filters(chunks, RetrievalFilters(extensions=(".md",)))
+        assert [c.chunk_index for c in kept] == [0, 1, 2, 3]
+
+    def test_where_clause_shapes(self):
+        assert QueryAgent._where_clause(RetrievalFilters()) is None
+        assert QueryAgent._where_clause(
+            RetrievalFilters(extensions=(".MD",))
+        ) == {"extension": ".md"}
+        assert QueryAgent._where_clause(
+            RetrievalFilters(extensions=(".md", ".pdf"))
+        ) == {"extension": {"$in": [".md", ".pdf"]}}
+
+    def test_active_filters_widen_the_candidate_pool(self, tmp_path):
+        """Post-filtering discards results, so retrieval must over-fetch."""
+        f = tmp_path / "a.md"
+        f.write_text("x")
+
+        emb = MagicMock(spec=Embedder)
+        emb.embed_query.return_value = _random_vector()
+        vs = MagicMock(spec=VectorStore)
+        vs.top_k = 10
+        vs.query.return_value = [{
+            "id": "d1", "document": "x", "distance": 0.1,
+            "metadata": {"file_name": "a.md", "file_path": str(f), "extension": ".md"},
+        }]
+
+        agent = QueryAgent(emb, vs, manifest=None)
+        agent.retrieve("q", filters=RetrievalFilters(folders=(str(tmp_path),)))
+
+        assert vs.query.call_args.kwargs["top_k"] == 10 * _FILTER_POOL_FACTOR
+
+    def test_result_is_truncated_back_to_top_k(self, tmp_path):
+        f = tmp_path / "a.md"
+        f.write_text("x")
+
+        emb = MagicMock(spec=Embedder)
+        emb.embed_query.return_value = _random_vector()
+        vs = MagicMock(spec=VectorStore)
+        vs.top_k = 2
+        vs.query.return_value = [
+            {
+                "id": f"d{i}", "document": "x", "distance": 0.1,
+                "metadata": {"file_name": "a.md", "file_path": str(f), "extension": ".md"},
+            }
+            for i in range(8)
+        ]
+
+        agent = QueryAgent(emb, vs, manifest=None)
+        chunks = agent.retrieve("q", filters=RetrievalFilters(extensions=(".md",)))
+        assert len(chunks) == 2
+
+# ── Manifest facets (populate the UI filters) ──
+
+class TestManifestFacets:
+
+    def _manifest(self, tmp_path) -> Manifest:
+        m = Manifest(db_path=tmp_path / "m.db")
+        m.init()
+        m.upsert_file("/docs/notes/a.md",  "h1", 10, ".md", 1)
+        m.upsert_file("/docs/notes/b.md",  "h2", 10, ".md", 1)
+        m.upsert_file("/docs/notes/c.md",  "h3", 10, ".md", 1)
+        m.upsert_file("/docs/code/main.py", "h4", 10, ".py", 1)
+        m.upsert_file("/docs/spec.pdf",     "h5", 10, ".pdf", 1)
+        return m
+
+    def test_extensions_ranked_by_count(self, tmp_path):
+        assert self._manifest(tmp_path).distinct_extensions() == [
+            (".md", 3), (".pdf", 1), (".py", 1),   # ties break alphabetically
+        ]
+
+    def test_extensions_empty_index(self, tmp_path):
+        m = Manifest(db_path=tmp_path / "m.db")
+        m.init()
+        assert m.distinct_extensions() == []
+
+    def test_folders_ranked_by_count(self, tmp_path):
+        folders = dict(self._manifest(tmp_path).distinct_folders())
+        # PurePath normalises to the running OS's separator.
+        assert folders[str(PurePath("/docs/notes"))] == 3
+        assert folders[str(PurePath("/docs/code"))] == 1
+
+    def test_folders_respects_limit(self, tmp_path):
+        assert len(self._manifest(tmp_path).distinct_folders(limit=2)) == 2
+
+
+# ── Inline citation rendering (ui/components) ──
+
+class TestCitationRendering:
+
+    @pytest.fixture
+    def chunks(self):
+        return [_make_chunk("first", 0, "alpha.md"), _make_chunk("second", 1, "beta.md")]
+
+    def test_marker_becomes_chip_with_source_name(self, chunks):
+        out = linkify_citations("Chunking uses 800 chars [1].", chunks)
+        assert 'class="memex-cite"' in out
+        assert 'title="alpha.md"' in out
+        assert ">1</sup>" in out
+
+    def test_grouped_markers_expand(self, chunks):
+        out = linkify_citations("Both agree [1, 2].", chunks)
+        assert out.count('class="memex-cite"') == 2
+
+    def test_out_of_range_marker_left_alone(self, chunks):
+        """A number with no matching chunk must not render as a dead citation."""
+        out = linkify_citations("As shown [7].", chunks)
+        assert "memex-cite" not in out
+        assert "[7]" in out
+
+    def test_code_spans_are_untouched(self, chunks):
+        out = linkify_citations("Use `arr[1]` here [1].", chunks)
+        assert "`arr[1]`" in out                  # indexing, not a citation
+        assert out.count('class="memex-cite"') == 1
+
+    def test_fenced_block_untouched(self, chunks):
+        text = "Before [1].\n```python\nx = y[1]\n```\nAfter [2]."
+        out = linkify_citations(text, chunks)
+        assert "x = y[1]" in out
+        assert out.count('class="memex-cite"') == 2
+
+    def test_markdown_link_not_treated_as_citation(self, chunks):
+        out = linkify_citations("See [1](http://x) for more.", chunks)
+        assert "memex-cite" not in out
+
+    def test_no_chunks_returns_text_unchanged(self):
+        assert linkify_citations("Nothing here [1].", []) == "Nothing here [1]."

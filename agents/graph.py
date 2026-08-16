@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 
 from langgraph.graph import StateGraph, END
 
-from agents.query_agent import QueryAgent, RetrievedChunk
+from agents.query_agent import QueryAgent, RetrievalFilters, RetrievedChunk
 from agents.reranker import ReRanker
 from agents.summarizer import Summarizer, SummarizerResponse, sources_from_chunks
 from agents.router import (
@@ -40,6 +40,7 @@ class MemexState(TypedDict):
     """
     query: str                                   # user's original question
     intent: str                                     # from router: content|meta|chitchat
+    filters: RetrievalFilters                       # scope restrictions for retrieval
     retrieved_chunks: list[RetrievedChunk]          # from QueryAgent
     reranked_chunks: list[RetrievedChunk]           # from ReRanker
     response: SummarizerResponse | None             # from Summarizer / meta / chitchat
@@ -102,7 +103,7 @@ def _retrieve_node(state: MemexState, query_agent: QueryAgent) -> dict:
     """Node 1 — embed query and fetch top-k chunks from ChromaDB."""
     log.info("Graph — node: retrieve")
     try:
-        chunks = query_agent.retrieve(state["query"])
+        chunks = query_agent.retrieve(state["query"], filters=state.get("filters"))
         return {"retrieved_chunks": chunks, "error": None}
     except Exception as e:
         log.error(f"Retrieve node failed: {e}")
@@ -260,12 +261,17 @@ class MemexGraph:
 
         return builder.compile()
 
-    def run(self, query: str) -> SummarizerResponse:
+    def run(
+        self,
+        query: str,
+        filters: RetrievalFilters | None = None,
+    ) -> SummarizerResponse:
         """
         Run the full query pipeline for a user question.
 
         Args:
-            query: The user's natural-language question.
+            query:   The user's natural-language question.
+            filters: Optional scope restrictions (file type / folder / date).
 
         Returns:
             SummarizerResponse with .text, .sources, and .chunks.
@@ -282,6 +288,7 @@ class MemexGraph:
         initial_state: MemexState = {
             "query": query.strip(),
             "intent": QueryIntent.CONTENT.value,
+            "filters": filters or RetrievalFilters(),
             "retrieved_chunks": [],
             "reranked_chunks": [],
             "response": None,
@@ -322,6 +329,7 @@ class MemexGraph:
         self,
         query: str,
         history: list[dict[str, str]] | None = None,
+        filters: RetrievalFilters | None = None,
     ) -> Iterator[str]:
         """
         Answer a query, yielding tokens as they are generated.
@@ -330,6 +338,10 @@ class MemexGraph:
         queries it uses `history` for follow-up rewriting + conversational
         answers, and streams the answer token-by-token. After the generator is
         exhausted, `last_chunks` / `last_sources` hold the sources to display.
+
+        `filters` narrows retrieval to a subset of the index (file type, folder,
+        modified date); it only affects the content path, since meta and chitchat
+        never retrieve.
 
         Meta and chitchat replies are short and canned, so they're yielded whole.
         """
@@ -364,7 +376,7 @@ class MemexGraph:
                 log.info(f"Rewrote follow-up → '{search_query[:80]}'")
 
         try:
-            chunks = self._query_agent.retrieve(search_query)
+            chunks = self._query_agent.retrieve(search_query, filters=filters)
             reranked = self._reranker.rerank(search_query, chunks) if chunks else []
         except Exception as e:
             log.error(f"stream retrieval failed: {e}")
@@ -376,7 +388,15 @@ class MemexGraph:
         self._last_sources = sources_from_chunks(used)
 
         if not used:
-            yield "I couldn't find any relevant content in your files to answer that question."
+            # Say so explicitly when a filter caused the miss — otherwise it looks
+            # like the content isn't indexed at all.
+            if filters is not None and filters.active:
+                yield (
+                    "No matching content within the current filter "
+                    f"({filters.describe()}). Try widening it in the sidebar."
+                )
+            else:
+                yield "I couldn't find any relevant content in your files to answer that question."
             return
 
         # Answer with the ORIGINAL query (natural phrasing) + history for context.

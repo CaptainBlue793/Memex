@@ -6,6 +6,7 @@
 from pathlib import Path
 import os
 import sys
+import time
 
 # Add parent directory to path for imports when running directly
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -25,11 +26,13 @@ from ui.components import (
     render_index_status,
     render_user_message,
     render_assistant_message,
+    render_filters,
     render_source_chips,
     render_source_chunks,
     render_empty_state,
 )
 from agents.graph import MemexGraph
+from agents.query_agent import RetrievalFilters
 from agents.summarizer import SummarizerResponse
 from agents.memory_updater import MemoryUpdater
 from ingestion.chunker import Chunker
@@ -129,7 +132,8 @@ def _render_sidebar(
     chunker: Chunker,
     embedder: Embedder,
     resources: dict,
-):
+) -> RetrievalFilters:
+    """Draw the sidebar; returns the retrieval filters the user has selected."""
     render_sidebar_header()
 
     # Change models button at top
@@ -170,10 +174,13 @@ def _render_sidebar(
     )
 
     # Index stats
+    stats = manifest.stats()
     if ui_cfg.get("show_index_status", True):
-        stats = manifest.stats()
         stats["vector_chunks"] = vector_store.count()
         render_index_status(stats)
+
+    # Retrieval filters — file count doubles as the facet cache key
+    filters = render_filters(manifest, stats.get("total_files", 0))
 
     # Actions
     st.sidebar.markdown(
@@ -221,6 +228,8 @@ def _render_sidebar(
         unsafe_allow_html=True,
     )
 
+    return filters
+
 
 # ── Chat ─────────────────────────────────────────────────────────────
 
@@ -235,7 +244,7 @@ def _chat_history(messages, max_turns: int = 6) -> list[dict[str, str]]:
     return turns
 
 
-def _render_chat(graph: MemexGraph):
+def _render_chat(graph: MemexGraph, filters: RetrievalFilters, model: str):
     max_hist    = ui_cfg.get("max_chat_history", 50)
     show_chunks = ui_cfg.get("show_source_chunks", True)
 
@@ -259,15 +268,27 @@ def _render_chat(graph: MemexGraph):
         render_user_message(query)
 
         # Stream the answer token-by-token, then show its sources.
+        started = time.perf_counter()
         with st.chat_message("assistant"):
-            answer_text = st.write_stream(graph.stream(query, history))
+            answer_text = st.write_stream(graph.stream(query, history, filters))
+            elapsed = time.perf_counter() - started
             sources = graph.last_sources
             chunks = graph.last_chunks
+
+            # Sources are drawn inline so they appear the moment streaming ends.
+            # The answer itself is left as write_stream rendered it — the rerun
+            # below immediately redraws it with [n] markers as citation chips.
             render_source_chips(sources)
             if show_chunks and chunks:
                 render_source_chunks(chunks)
 
-        response = SummarizerResponse(text=answer_text, sources=sources, chunks=chunks)
+        response = SummarizerResponse(
+            text=answer_text,
+            sources=sources,
+            chunks=chunks,
+            latency_s=elapsed,
+            model=model,
+        )
         st.session_state.messages.append({"role": "assistant", "response": response})
         st.rerun()
 
@@ -316,7 +337,7 @@ def main():
         init_index(embed_model, manifest, vector_store, chunker, embedder)
         st.session_state.indexing_done = True
 
-    _render_sidebar(manifest, vector_store, chunker, embedder, resources)
+    filters = _render_sidebar(manifest, vector_store, chunker, embedder, resources)
 
     # Page header
     st.markdown(
@@ -332,7 +353,7 @@ def main():
     )
 
     st.divider()
-    _render_chat(graph)
+    _render_chat(graph, filters, llm_model)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@
 
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -43,6 +44,94 @@ class RetrievedChunk:
     char_count: int
     distance: float                     # lower = more similar (cosine, from retrieval)
     rerank_score: float | None = None   # cross-encoder score (higher = better); set by ReRanker
+
+
+@dataclass(frozen=True)
+class RetrievalFilters:
+    """
+    Optional scope restrictions applied to a retrieval, set from the UI sidebar.
+
+    Empty/None fields mean "no restriction", so a default instance is a no-op.
+    Frozen because QueryAgent treats these as read-only and Streamlit reuses the
+    same object across reruns.
+    """
+    extensions: tuple[str, ...] = ()        # e.g. ('.md', '.pdf') — matched lowercase
+    folders: tuple[str, ...] = ()           # match any file under one of these dirs
+    modified_after: float | None = None     # POSIX mtime; keep files newer than this
+
+    @property
+    def active(self) -> bool:
+        return bool(self.extensions or self.folders or self.modified_after)
+
+    def describe(self) -> str:
+        """Short human-readable summary, for logs and the UI."""
+        parts = []
+        if self.extensions:
+            parts.append(" ".join(self.extensions))
+        if self.folders:
+            parts.append(
+                Path(self.folders[0]).name or self.folders[0]
+                if len(self.folders) == 1
+                else f"{len(self.folders)} folders"
+            )
+        if self.modified_after:
+            parts.append(
+                "modified after "
+                + datetime.fromtimestamp(self.modified_after).strftime("%Y-%m-%d")
+            )
+        return " · ".join(parts)
+
+
+# How much wider to cast the net when filters are active, since post-filtering
+# throws candidates away after retrieval.
+_FILTER_POOL_FACTOR = 4
+
+
+def _apply_post_filters(
+    chunks: list[RetrievedChunk],
+    filters: RetrievalFilters,
+) -> list[RetrievedChunk]:
+    """
+    Drop chunks that fall outside the requested scope, preserving rank order.
+
+    Extensions are re-checked here even though ChromaDB already filtered the
+    dense side: the BM25 half of hybrid retrieval has no extension filter, so
+    keyword-only hits would otherwise slip through unfiltered.
+
+    The modified-date check stats the file on disk rather than reading a stored
+    timestamp — chunk metadata doesn't carry one, and the on-disk mtime is both
+    authoritative and current. stat() is cached per file so a file contributing
+    several chunks is only touched once, and a missing file (deleted since
+    indexing) simply fails the filter.
+    """
+    exts = {e.lower() for e in filters.extensions}
+    folders = [Path(f) for f in filters.folders]
+    mtimes: dict[str, float | None] = {}
+
+    def _mtime(path: str) -> float | None:
+        if path not in mtimes:
+            try:
+                mtimes[path] = Path(path).stat().st_mtime
+            except OSError:
+                mtimes[path] = None
+        return mtimes[path]
+
+    def _in_folders(path: str) -> bool:
+        p = Path(path)
+        return any(p.is_relative_to(folder) for folder in folders)
+
+    kept = []
+    for chunk in chunks:
+        if exts and chunk.extension.lower() not in exts:
+            continue
+        if folders and not _in_folders(chunk.file_path):
+            continue
+        if filters.modified_after is not None:
+            mtime = _mtime(chunk.file_path)
+            if mtime is None or mtime < filters.modified_after:
+                continue
+        kept.append(chunk)
+    return kept
 
 
 def _to_chunk(result: dict) -> RetrievedChunk:
@@ -109,16 +198,24 @@ class QueryAgent:
         self,
         query: str,
         top_k: int | None = None,
-        filter_extension: str | None = None,
+        filters: RetrievalFilters | None = None,
     ) -> list[RetrievedChunk]:
         """
         Fetch the top-k most relevant chunks for the query.
 
         Args:
-            query:            The user's natural-language question.
-            top_k:            Number of chunks to retrieve (default from config).
-            filter_extension: Optionally restrict to a file type, e.g. '.md'
-                              (dense-only — keyword search is not extension-filtered).
+            query:   The user's natural-language question.
+            top_k:   Number of chunks to retrieve (default from config).
+            filters: Optional scope restrictions (file type / folder / modified
+                     date). See the filtering note below.
+
+        Filtering strategy — file type is pushed down into ChromaDB as a `where`
+        clause, so the dense search picks its neighbours from inside the filtered
+        set rather than wasting them on rows that get discarded. Folder and date
+        can't be pushed down (folders need prefix matching, and the file's mtime
+        isn't in the chunk metadata), so they're applied to the fused results
+        afterwards. To stop that post-filter from starving the answer, the
+        candidate pool is widened while any filter is active.
 
         Returns:
             RetrievedChunk objects, most relevant first.
@@ -130,19 +227,49 @@ class QueryAgent:
         preview = f"{query[:80]}..." if len(query) > 80 else query
         log.info(f"QueryAgent retrieving for: '{preview}'")
 
+        filters = filters or RetrievalFilters()
+
+        # Resolve the size only when something here actually needs it — RRF needs
+        # a fixed limit, and post-filters need a pool to over-fetch into. A plain
+        # dense query without filters lets the vector store apply its own default.
+        if self.hybrid or filters.active:
+            k = top_k or self.vector_store.top_k
+            # Post-filters discard results after retrieval, so cast a wider net.
+            pool = k * _FILTER_POOL_FACTOR if filters.active else k
+        else:
+            k = pool = top_k
+
         query_vector = self.embedder.embed_query(query)
-        where = {"extension": filter_extension.lower()} if filter_extension else None
-        dense = self.vector_store.query(query_vector, top_k=top_k, where=where)
+        where = self._where_clause(filters)
+        dense = self.vector_store.query(query_vector, top_k=pool, where=where)
 
-        # Dense-only path: hybrid off, no manifest, or an extension filter is set
-        # (FTS keyword search can't apply the extension filter).
-        if not self.hybrid or self.manifest is None or filter_extension:
-            chunks = [_to_chunk(d) for d in dense]
-            log.info(f"QueryAgent (dense) returned {len(chunks)} chunks")
-            return chunks
+        chunks = self._fuse(query, dense, pool) if self.hybrid else [_to_chunk(d) for d in dense]
 
-        # Hybrid path: fuse dense + BM25 keyword results.
-        k = top_k or self.vector_store.top_k
+        if filters.active:
+            before = len(chunks)
+            chunks = _apply_post_filters(chunks, filters)
+            log.info(
+                f"QueryAgent filters [{filters.describe()}] kept "
+                f"{len(chunks)}/{before} chunks"
+            )
+
+        return chunks[:k] if k else chunks
+
+    @staticmethod
+    def _where_clause(filters: RetrievalFilters) -> dict | None:
+        """Chroma `where` for the one filter it can evaluate natively."""
+        exts = [e.lower() for e in filters.extensions]
+        if not exts:
+            return None
+        # Chroma rejects a bare {"k": {"$in": [...]}} with a single value in some
+        # versions; the equality form is universally accepted.
+        return {"extension": exts[0]} if len(exts) == 1 else {"extension": {"$in": exts}}
+
+    def _fuse(self, query: str, dense: list[dict], k: int) -> list[RetrievedChunk]:
+        """Hybrid path: fuse dense + BM25 keyword results with RRF."""
+        if self.manifest is None:
+            return [_to_chunk(d) for d in dense]
+
         sparse = self.manifest.keyword_search(query, k)
         if not sparse:
             chunks = [_to_chunk(d) for d in dense]

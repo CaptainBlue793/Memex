@@ -165,7 +165,10 @@ llm:
       bullet points when it helps. Match the user's language and tone.
     - Synthesize across multiple sources when they're relevant — don't just
       quote one chunk.
-    - Cite the source file name(s) you used, e.g. "(source: notes.md)".
+    - Cite with the bracketed numbers that label each context block, placed
+      inline right after the claim they support — e.g. "Chunking uses a 800
+      character window [2]." Use [3][7] for several. Cite the block numbers,
+      not file names, and never cite a number that isn't in the context.
     - If the context only partially answers, give what you can and say what's
       missing. If it contains nothing relevant, say so plainly and suggest the
       user rephrase with more specific terms — do not guess.

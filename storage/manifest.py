@@ -12,9 +12,10 @@
 
 import re
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Generator
 
 import yaml
@@ -381,7 +382,50 @@ class Manifest:
         return {
             "total_files": total_files,
             "total_chunks": total_chunks,
-            "last_run_at": last_run["started_at"], 
-            "last_run_status": last_run["status"], 
-            "last_run_indexed": last_run["files_indexed"] 
+            "last_run_at": last_run["started_at"],
+            "last_run_status": last_run["status"],
+            "last_run_indexed": last_run["files_indexed"]
         }
+
+    # ── Facets (populate the UI's retrieval filters) ───
+
+    def distinct_extensions(self) -> list[tuple[str, int]]:
+        """
+        Every indexed file extension with its file count, most common first.
+
+        Feeds the sidebar's "file type" filter, so the user only ever sees
+        types that actually exist in their index.
+        """
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT extension, COUNT(*) AS n
+                FROM files
+                WHERE extension <> ''
+                GROUP BY extension
+                ORDER BY n DESC, extension ASC
+                """
+            ).fetchall()
+        return [(row["extension"], row["n"]) for row in rows]
+
+    def distinct_folders(self, limit: int = 40) -> list[tuple[str, int]]:
+        """
+        The most file-dense parent directories, with their file counts.
+
+        Feeds the sidebar's "folder" filter. SQLite has no path functions, so
+        the parent is taken with pathlib in Python — the manifest holds one row
+        per file (thousands, not millions), so pulling the paths back is cheap
+        and far clearer than emulating a split in SQL.
+
+        Returns at most `limit` folders, largest first.
+        """
+        counts: Counter[str] = Counter()
+        with self._conn() as conn:
+            rows = conn.execute("SELECT file_path FROM files").fetchall()
+        for row in rows:
+            counts[str(PurePath(row["file_path"]).parent)] += 1
+
+        # Counter.most_common breaks ties by insertion order; sort explicitly so
+        # equal-sized folders come back in a stable alphabetical order.
+        ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        return ranked[:limit]

@@ -9,3 +9,9 @@ base = "dark"
 
 [browser]
 gatherUsageStats = false
+
+# Serves ui/static/ at /app/static/ — used for the bundled Inter and Fira Code
+# webfonts. Keeping them local (rather than a Google Fonts CDN link) is what
+# lets Memex keep its "100% local, no cloud" promise and work offline.
+[server]
+enableStaticServing = true

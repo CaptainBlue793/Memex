@@ -120,7 +120,7 @@ class Summarizer:
         default_system_prompt = (
             "You are Memex, a personal knowledge assistant. "
             "Answer using only the provided context. "
-            "Cite source file names. "
+            "Cite the bracketed block numbers inline, e.g. [2]. "
             "If context is insufficient, say so."
         )
         self.system_prompt = cfg.get("system_prompt", default_system_prompt)
@@ -327,9 +327,11 @@ class SummarizerResponse:
     The output of the Summarizer agent.
 
     Attributes:
-        text:    The generated answer string.
-        sources: Deduplicated list of source file names cited.
-        chunks:  The raw chunks used to generate the answer (for UI display).
+        text:      The generated answer string.
+        sources:   Deduplicated list of source file names cited.
+        chunks:    The raw chunks used to generate the answer (for UI display).
+        latency_s: Wall-clock seconds the answer took, or None if untimed.
+        model:     The model that generated it, for the UI's answer footer.
     """
 
     def __init__(
@@ -337,10 +339,14 @@ class SummarizerResponse:
         text: str,
         sources: list[str],
         chunks: list[RetrievedChunk] | None = None,
+        latency_s: float | None = None,
+        model: str | None = None,
     ):
         self.text = text
         self.sources = sources
         self.chunks = chunks or []
+        self.latency_s = latency_s
+        self.model = model
 
     def __repr__(self) -> str:
         return f"SummarizerResponse(chars={len(self.text)}, sources={self.sources})"
