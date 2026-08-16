@@ -174,7 +174,7 @@ class ChitchatResponder:
         "I'm best at **content questions about your documents, notes, and code**. "
         "Try things like:\n"
         "- \"What did I write about cross-encoder re-ranking?\"\n"
-        "- \"How do I run the Project X optimizer?\"\n"
+        "- \"How do I run the FrameSmith optimizer?\"\n"
         "- \"Summarize my notes on distributed consensus.\"\n"
         "- \"Where did I describe the ArxivLens embedding pipeline?\"\n\n"
         "You can also ask about the index itself — e.g. \"how many files did you "

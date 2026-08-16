@@ -372,7 +372,7 @@ class TestRouter:
     @pytest.mark.parametrize("q", [
         "what did I write about Python decorators?",
         "summarize my notes on CycleGAN",
-        "how do I run project X",
+        "how do I run FrameSmith",
         "what files mention transformers",     # topic connector → content, not meta
     ])
     def test_content_intent(self, q):
