@@ -29,12 +29,38 @@ from utils.logger import get_logger
 log = get_logger(__name__)
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
 def _load_config() -> dict:
-    config_path = Path(__file__).resolve().parents[1] / "config.yaml"
+    config_path = PROJECT_ROOT / "config.yaml"
     if config_path.exists():
         with open(config_path) as f:
             return yaml.safe_load(f)
     return {}
+
+
+def expand_path(path_str: str) -> str:
+    """
+    Resolve a configured path so config.yaml stays machine-independent.
+
+    Expands `~` (home) and environment variables (`$HOME`, `%USERPROFILE%`),
+    then normalises to forward slashes to match how globs are written.
+    """
+    expanded = os.path.expanduser(os.path.expandvars(str(path_str)))
+    return expanded.replace("\\", "/")
+
+
+def _watch_dirs(cfg: dict) -> list[str]:
+    """
+    Expanded watch roots from config, skipping empty entries.
+
+    The skip matters: an unquoted `~` in YAML parses as null, and without this
+    guard it would expand to the literal string "None" and silently index
+    nothing.
+    """
+    raw = cfg.get("watch", {}).get("directories", []) or []
+    return [expand_path(d) for d in raw if d]
 
 
 # ── Traversal exclusion helpers ────────────
@@ -58,9 +84,17 @@ _DEFAULT_EXCLUDE_DIRS = {
 
 
 def get_exclusions(cfg: dict) -> tuple[list[str], set[str]]:
-    """Return (file/path globs, directory-name set) from config."""
+    """
+    Return (file/path globs, directory-name set) from config.
+
+    Globs are expanded via `expand_path` so `~`-based entries work on any
+    machine. Memex's own project directory is always excluded — indexing our
+    own source pollutes retrieval with chunks about "indexing" and "chunks",
+    and deriving it here means no user has to hardcode their install path.
+    """
     watch = cfg.get("watch", {})
-    globs = watch.get("exclude", []) or []
+    globs = [expand_path(g) for g in (watch.get("exclude", []) or [])]
+    globs.append(f"{expand_path(str(PROJECT_ROOT))}/**")
     dir_names = set(watch.get("exclude_dirs", []) or []) or set(_DEFAULT_EXCLUDE_DIRS)
     return globs, dir_names
 
@@ -321,7 +355,7 @@ def run_full_index(
         Dict with counts: scanned, indexed, skipped, failed.
     """
     cfg = _load_config()
-    watch_dirs = cfg.get("watch", {}).get("directories", [])
+    watch_dirs = _watch_dirs(cfg)
 
     counters = {"scanned": 0, "indexed": 0, "skipped": 0, "failed": 0}
     run_id = manifest.start_run(trigger="startup")
@@ -556,7 +590,7 @@ def start_watcher(
         observer.join()
     """
     cfg = _load_config()
-    watch_dirs = cfg.get("watch", {}).get("directories", [])
+    watch_dirs = _watch_dirs(cfg)
     debounce = cfg.get("watcher", {}).get("debounce_seconds", 2.0)
     exclude_globs, exclude_dir_names = get_exclusions(cfg)
 

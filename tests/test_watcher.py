@@ -22,7 +22,7 @@ from ingestion.watcher import (
 # Mirrors the real config: Memex's own tree and generated data dirs are excluded.
 GLOBS = [
     "**/data/**",
-    "C:/Users/StarBlue/OneDrive/Desktop/Software Development/Memex/**",
+    "C:/Users/testuser/OneDrive/Desktop/Software Development/Memex/**",
     "**/.env",
 ]
 DIR_NAMES = {"AppData", "node_modules", "__pycache__", ".git"}
@@ -65,22 +65,22 @@ def handler():
 class TestShouldTrackPath:
 
     def test_accepts_a_normal_note(self):
-        assert should_track_path("C:/Users/StarBlue/notes/ideas.md", GLOBS, DIR_NAMES)
+        assert should_track_path("C:/Users/testuser/notes/ideas.md", GLOBS, DIR_NAMES)
 
     def test_rejects_unsupported_extension(self):
-        assert not should_track_path("C:/Users/StarBlue/photo.png", GLOBS, DIR_NAMES)
+        assert not should_track_path("C:/Users/testuser/photo.png", GLOBS, DIR_NAMES)
 
     def test_rejects_excluded_directory_name(self):
         assert not should_track_path(
-            "C:/Users/StarBlue/proj/node_modules/readme.md", GLOBS, DIR_NAMES
+            "C:/Users/testuser/proj/node_modules/readme.md", GLOBS, DIR_NAMES
         )
 
     def test_rejects_glob_match(self):
-        assert not should_track_path("C:/Users/StarBlue/proj/data/dump.json", GLOBS, DIR_NAMES)
+        assert not should_track_path("C:/Users/testuser/proj/data/dump.json", GLOBS, DIR_NAMES)
 
     def test_works_for_paths_that_do_not_exist(self):
         """Deletes arrive after the file is gone — the check must not stat it."""
-        gone = Path("C:/Users/StarBlue/notes/vanished.md")
+        gone = Path("C:/Users/testuser/notes/vanished.md")
         assert not gone.exists()
         assert should_track_path(gone, GLOBS, DIR_NAMES)
 
@@ -100,15 +100,15 @@ class TestShouldTrackPath:
 class TestOnDeleted:
 
     def test_removes_a_watched_file(self, handler):
-        handler.on_deleted(_Event("C:/Users/StarBlue/notes/ideas.md"))
+        handler.on_deleted(_Event("C:/Users/testuser/notes/ideas.md"))
         handler.manifest.get_file.assert_called()
 
     def test_ignores_directories(self, handler):
-        handler.on_deleted(_Event("C:/Users/StarBlue/notes", is_directory=True))
+        handler.on_deleted(_Event("C:/Users/testuser/notes", is_directory=True))
         handler.manifest.get_file.assert_not_called()
 
     def test_ignores_excluded_path(self, handler):
-        handler.on_deleted(_Event("C:/Users/StarBlue/proj/data/dump.json"))
+        handler.on_deleted(_Event("C:/Users/testuser/proj/data/dump.json"))
         handler.manifest.get_file.assert_not_called()
 
     @pytest.mark.parametrize("name", ["manifest.db-wal", "manifest.db-shm", "manifest.db"])
@@ -118,7 +118,7 @@ class TestOnDeleted:
         manifest. Unfiltered, each delete wrote to the manifest, which dirtied
         the WAL, which fired another delete — a loop that filled the log file.
         """
-        path = f"C:/Users/StarBlue/OneDrive/Desktop/Software Development/Memex/data/{name}"
+        path = f"C:/Users/testuser/OneDrive/Desktop/Software Development/Memex/data/{name}"
         handler.on_deleted(_Event(path))
         handler.manifest.get_file.assert_not_called()
         handler.manifest.delete_file.assert_not_called()
@@ -129,15 +129,15 @@ class TestOnDeleted:
 class TestOnMoved:
 
     def test_removes_source_and_indexes_destination(self, handler):
-        dest = "C:/Users/StarBlue/notes/new.md"
-        handler.on_moved(_Event("C:/Users/StarBlue/notes/old.md", dest))
+        dest = "C:/Users/testuser/notes/new.md"
+        handler.on_moved(_Event("C:/Users/testuser/notes/old.md", dest))
         handler.manifest.get_file.assert_called()          # source removal ran
         assert dest in handler._timers                     # destination queued
 
     def test_excluded_source_is_not_removed(self, handler):
         """Moving out of an excluded dir: nothing to remove, but still index."""
-        dest = "C:/Users/StarBlue/notes/rescued.md"
-        handler.on_moved(_Event("C:/Users/StarBlue/proj/data/old.md", dest))
+        dest = "C:/Users/testuser/notes/rescued.md"
+        handler.on_moved(_Event("C:/Users/testuser/proj/data/old.md", dest))
         handler.manifest.get_file.assert_not_called()
         assert dest in handler._timers
 
@@ -145,8 +145,8 @@ class TestOnMoved:
         """Moving into an excluded dir: remove the old entry, index nothing."""
         handler.on_moved(
             _Event(
-                "C:/Users/StarBlue/notes/old.md",
-                "C:/Users/StarBlue/proj/data/old.md",
+                "C:/Users/testuser/notes/old.md",
+                "C:/Users/testuser/proj/data/old.md",
             )
         )
         handler.manifest.get_file.assert_called()
@@ -161,7 +161,7 @@ class TestRemoveFile:
         manifest, store = MagicMock(), MagicMock()
         manifest.get_file.return_value = None
 
-        remove_file(Path("C:/Users/StarBlue/notes/never-indexed.md"), manifest, store)
+        remove_file(Path("C:/Users/testuser/notes/never-indexed.md"), manifest, store)
 
         manifest.delete_file.assert_not_called()
         store.delete_by_file.assert_not_called()
@@ -171,7 +171,7 @@ class TestRemoveFile:
         manifest.get_file.return_value = {"id": 1}
         manifest.get_chroma_ids.return_value = ["a", "b"]
 
-        remove_file(Path("C:/Users/StarBlue/notes/real.md"), manifest, store)
+        remove_file(Path("C:/Users/testuser/notes/real.md"), manifest, store)
 
         store.delete_by_file.assert_called_once()
         manifest.delete_file.assert_called_once()
@@ -183,6 +183,6 @@ class TestRemoveFile:
         manifest.get_chroma_ids.return_value = ["a"]
         store.delete_by_file.side_effect = RuntimeError("chroma down")
 
-        remove_file(Path("C:/Users/StarBlue/notes/real.md"), manifest, store)
+        remove_file(Path("C:/Users/testuser/notes/real.md"), manifest, store)
 
         manifest.delete_file.assert_not_called()

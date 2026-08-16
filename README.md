@@ -119,8 +119,9 @@ pip install -r requirements.txt
 # 2. Pull the answer model
 ollama pull qwen3:14b
 
-# 3. Tell Memex what to index — edit watch.directories in config.yaml
-#    (embedding + reranker models download automatically on first run)
+# 3. Choose what to index — watch.directories in config.yaml defaults to "~"
+#    (your home folder); narrow it to e.g. "~/Documents" if you'd rather.
+#    Embedding + reranker models download automatically on first run.
 
 # 4. Run
 python main.py            # pre-flight checks, then launches the UI

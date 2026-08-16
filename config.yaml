@@ -8,8 +8,9 @@
 
 
 # ── Watched directories ────────────────────
-# Add any folder on your machine you want Memex to index.
-# Use absolute paths. Subdirectories are included automatically.
+# Folders Memex should index. Subdirectories are included automatically.
+# `~` expands to your home directory and environment variables are expanded
+# (`$HOME`, `%USERPROFILE%`), so these entries stay portable across machines.
 watch:
   directories:
     # Whole user profile. The scanner PRUNES the directories listed under
@@ -17,14 +18,13 @@ watch:
     # junctions/symlinks to avoid loops, and skips cloud-only OneDrive
     # placeholder files so it doesn't force-download them. Even so, expect the
     # first index to take a while and produce a large vector store.
-    - C:/Users/StarBlue
+    # NOTE: keep the quotes — a bare ~ is YAML's null literal, not a string.
+    - "~"
 
-    # (These specific folders are all under the profile above, kept for
-    #  reference / if you ever want to narrow the scope back down.)
-    # - C:/Users/StarBlue/CycleGAN
-    # - C:/Users/StarBlue/OneDrive/Desktop/Software Development/Project X
-    # - C:/Users/StarBlue/OneDrive/Desktop/Academics/NLP
-    # - C:/Users/StarBlue/HuggingFace Projects/ArxivLens
+    # To narrow the scope instead, comment out "~" above and list specific
+    # folders — e.g.:
+    # - "~/Documents"
+    # - "~/Desktop/Notes"
 
   # Directory NAMES pruned during the walk — the scanner never enters these,
   # which is what keeps a whole-profile scan fast and safe (AppData alone holds
@@ -78,8 +78,8 @@ watch:
     - "**/*.pyc"
     - "**/data/**"          # generated data dirs (incl. Memex's own)
     - "**/package-lock.json"
-    # Memex's own source — indexing it pollutes retrieval about "indexing/chunks"
-    - "C:/Users/StarBlue/OneDrive/Desktop/Software Development/Memex/**"
+    # NOTE: Memex's own project directory is excluded automatically (it is
+    # derived at runtime), so there is no install path to hardcode here.
     # Secrets — never index credentials into the vector store
     - "**/.env"
     - "**/.env.*"
