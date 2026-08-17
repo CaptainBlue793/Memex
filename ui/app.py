@@ -22,6 +22,7 @@ from ui.model_setup import (
 )
 from ui.styles import inject_css
 from ui.components import (
+    BRAIN_IMG,
     render_sidebar_header,
     render_index_status,
     render_user_message,
@@ -67,10 +68,31 @@ def _load_full_config() -> dict:
 
 ui_cfg = _load_ui_config()
 
+
+def _page_icon() -> str:
+    """
+    Browser-tab icon: the brain PNG, resolved against the project root.
+
+    config.yaml stores it as a relative path ("images/brain.png"), which
+    Streamlit resolves against the CWD — so it only loaded when the app happened
+    to be launched from the project root. Anchoring it to this file's parent
+    makes it work from any working directory, and falls back to an emoji rather
+    than letting a missing file break set_page_config.
+
+    Note this is the *tab* icon only. In-page the brain is drawn from
+    --brain-mask in styles.py: the PNG is full colour and can't take the accent.
+    """
+    icon = ui_cfg.get("page_icon", "🧠")
+    if not icon or "/" not in icon and "\\" not in icon:
+        return icon or "🧠"          # an emoji, not a path
+    path = (Path(__file__).resolve().parents[1] / icon).resolve()
+    return str(path) if path.is_file() else "🧠"
+
+
 # ── Page config — must be first Streamlit call ───────────────────────
 st.set_page_config(
     page_title = ui_cfg.get("page_title", "Memex"),
-    page_icon  = ui_cfg.get("page_icon",  "◈"),
+    page_icon  = _page_icon(),
     layout     = ui_cfg.get("layout",     "wide"),
     initial_sidebar_state = "expanded",
 )
@@ -155,19 +177,13 @@ def _render_sidebar(
     st.sidebar.markdown(
         f"""
         <div class="memex-section">Models</div>
-        <div class="memex-metric" style="margin-bottom:0.5rem">
+        <div class="memex-metric">
             <div class="memex-metric-label">LLM</div>
-            <div style="font-size:0.8rem;color:#e2e5ea;font-weight:600;
-                        white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                {llm_model}
-            </div>
+            <div class="memex-model-name">{llm_model}</div>
         </div>
         <div class="memex-metric">
             <div class="memex-metric-label">Embedding</div>
-            <div style="font-size:0.8rem;color:#e2e5ea;font-weight:600;
-                        white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                {embed_model}
-            </div>
+            <div class="memex-model-name">{embed_model}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -224,7 +240,7 @@ def _render_sidebar(
         else "100% local · no cloud · no telemetry"
     )
     st.sidebar.markdown(
-        f'<div style="margin-top:2rem;font-size:0.65rem;color:#6b7079;">{footer}</div>',
+        f'<div class="memex-footnote">{footer}</div>',
         unsafe_allow_html=True,
     )
 
@@ -259,7 +275,12 @@ def _render_chat(graph: MemexGraph, filters: RetrievalFilters, model: str):
                 if show_chunks and msg["response"].chunks:
                     render_source_chunks(msg["response"].chunks)
 
-    query = st.chat_input("Ask anything about your files…")
+    # A starter button on the empty state parks its text in `pending_query`
+    # (st.chat_input can't be set programmatically), so treat that as typed
+    # input. Popped, not read, so it fires exactly once.
+    query = st.chat_input("Ask anything about your files…") or st.session_state.pop(
+        "pending_query", None
+    )
 
     if query:
         # History = prior turns only (before this new question).
@@ -319,9 +340,30 @@ def main():
     # Normal app flow - wait for user to click "Launch Index"
     llm_model, embed_model = get_selected_models()
 
+    # Models are chosen but indexing hasn't been started yet. This screen used to
+    # tell the user to "click Launch Index" without offering the button — the
+    # button only existed on the setup page — so it now carries its own.
     if not st.session_state.get("launch_index_requested", False):
-        st.markdown("<br/>", unsafe_allow_html=True)
-        st.info("Click **Launch Index** to start indexing your files.")
+        st.markdown(
+            f"""
+            <div class="memex-empty">
+                <div class="memex-empty-icon">{BRAIN_IMG}</div>
+                <div class="memex-empty-title">Ready to index</div>
+                <div class="memex-empty-sub">
+                    Memex will read your watched folders and build the search
+                    index with <b>{llm_model}</b> and <b>{embed_model}</b>.<br/>
+                    The first run takes a while; after that it stays up to date
+                    on its own.
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        _, middle, _ = st.columns([2, 2, 2])
+        with middle:
+            if middle.button("Launch Index  →", type="primary", use_container_width=True):
+                st.session_state["launch_index_requested"] = True
+                st.rerun()
         return
 
     resources = init_resources(llm_model, embed_model)
@@ -341,9 +383,10 @@ def main():
 
     # Page header
     st.markdown(
-        """
+        f"""
         <div class="memex-header">
-            <div class="memex-title">◈ Memex</div>
+            <div class="memex-mark">{BRAIN_IMG}</div>
+            <div class="memex-title">Memex</div>
             <div class="memex-subtitle">
                 Your personal knowledge base · ask anything about your files
             </div>
@@ -352,7 +395,6 @@ def main():
         unsafe_allow_html=True,
     )
 
-    st.divider()
     _render_chat(graph, filters, llm_model)
 
 

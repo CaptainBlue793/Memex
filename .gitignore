@@ -42,3 +42,8 @@ discovered_directories.txt
 # OS
 .DS_Store
 Thumbs.db
+
+# Served copy of the logo, generated from images/brain.png by
+# ui/components._sync_logo_asset() at startup. images/ is the canonical copy;
+# this one is a build artifact and would just be a duplicate in the repo.
+ui/static/brain.png

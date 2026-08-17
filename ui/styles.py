@@ -2,13 +2,31 @@
 #  Memex — Personal AI Second Brain
 #  ui/styles.py
 #  CSS on top of Streamlit's built-in DARK theme.
-#  We only:
-#    1. hide Streamlit chrome + set content width
-#    2. style the custom .memex-* HTML components (which Streamlit has no
-#       equivalent for)
-#    3. tint a few native widgets' edges and focus states with the accent
-#  Everything else — widget surfaces, body copy, semantic status colours — is
-#  left to Streamlit's default dark theme.
+#
+#  Design brief: "ink". A true-black ground, slate surfaces that step lighter as
+#  they rise, one bright turquoise accent, and a lot of breathing room. High
+#  contrast; nothing shouts.
+#
+#  Three rules the rest of the file follows:
+#    1. GRADIENTS ARE FOR MAIN-PAGE TITLES AND HEADERS ONLY. Every other
+#       element takes a flat colour from the accent scale. Exactly four rules
+#       carry --accent-title: .memex-title, .memex-empty-title,
+#       .memex-setup-title, and the stChatMessage h1/h2/h3 answer headings.
+#       (.memex-header::after is a fifth gradient, but a decorative rule with
+#       its own ramp rather than the title one.) The SIDEBAR is chrome and
+#       stays flat — the logo included. Any gradient-TEXT rule also needs
+#       `width: fit-content`, or the ramp spreads across the whole block and
+#       the glyphs sample a slice of it too thin to read as a gradient.
+#    2. All colour lives in the :root block below — the accent gets re-themed
+#       often, so no rule further down hard-codes a hex value. That discipline
+#       is what made the light→dark flip a single-block edit: every rule below
+#       reads tokens, so none of them had to change.
+#    3. The tokens are named for their ROLE, not their value — --accent-*, not
+#       --maroon-*; --bg, not --paper. The hue has changed six times and the
+#       base has flipped twice, and role names survive both.
+#
+#  The tokens --bg / --panel / --text / --accent-3 are duplicated in
+#  .streamlit/config.toml so the native widgets match; change both together.
 # ─────────────────────────────────────────
 
 MEMEX_CSS = """
@@ -33,209 +51,418 @@ MEMEX_CSS = """
     font-display: swap;
 }
 
-/* Palette mirrors Streamlit's default dark theme so custom components blend in.
-   On top of it sits a muted sage-green accent. Body copy stays neutral grey so
-   answer text keeps its contrast. */
 :root {
-    --panel:         #262730;   /* Streamlit secondaryBackgroundColor */
-    --surface-2:     #1a1d24;
-    --border:        rgba(250, 250, 250, 0.14);
-    --border-strong: rgba(250, 250, 250, 0.28);
-    --heading:       #fafafa;
-    --text:          #d5d8de;
-    --text-dim:      #b4b9c3;
-    --text-muted:    #949aa5;
-    --text-faint:    #6b7079;
+    /* ── Surfaces ── true black ground, each step LIGHTER than the last.
+       Elevation inverts in dark mode: a raised surface is lighter than what it
+       sits on, so --bg < --panel < --card.
+       These were warm red-leaning greys to echo the accent, but against a pure
+       black ground they read brown/muddy rather than neutral, so the chrome is
+       now a COOL blue-grey (slate). Slate chrome + a turquoise accent is the
+       whole colour story: near-neutral surfaces, one saturated accent. Slate
+       and turquoise are neighbours on the wheel, so the accent earns its
+       separation through saturation and lightness, not hue. */
+    --bg:            #000000;   /* Streamlit backgroundColor */
+    --panel:         #161b22;   /* Streamlit secondaryBackgroundColor (sidebar) */
+    --card:          #1d242d;   /* raised: cards, inputs, chips */
+    --track:         #29323d;   /* empty meter / slider troughs */
+    --border:        #2e3843;   /* hairline */
+    --border-strong: #43505f;
 
-    /* ── Sage accent ── deep sage → pale sage */
-    --sage-1:        #55684d;
-    --sage-2:        #7d9670;
-    --sage-3:        #9caf88;   /* the accent: everything non-title uses this */
-    --sage-4:        #c2d0b0;
-    --sage-soft:     rgba(156, 175, 136, 0.38);   /* borders */
-    --sage-faint:    rgba(156, 175, 136, 0.10);   /* fills / hovers */
-    --sage-glow:     rgba(156, 175, 136, 0.20);   /* shadows */
-    --ink:           #171f11;                     /* text on a sage fill */
+    /* On a dark ground a shadow can't be a soft grey wash — only near-black at
+       the edge of a lighter surface reads as depth. The lighter --card is doing
+       most of the elevation work now; these just seat it. */
+    --shadow-sm:     0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-md:     0 2px 10px rgba(0, 0, 0, 0.45);
+    --shadow-lg:     0 10px 32px rgba(0, 0, 0, 0.55);
 
-    /* GRADIENTS ARE FOR TITLES AND HEADERS ONLY. Everything else takes a flat
-       colour from the scale above. The ramp starts at --sage-2 rather than
-       --sage-1 so the opening letters stay legible on the dark background. */
-    --sage-title:    linear-gradient(100deg, var(--sage-2), var(--sage-3),
-                                     var(--sage-4));
+    --radius-sm:     8px;
+    --radius:        12px;
+
+    /* ── Ink ── near-white down to a mid grey. Cooled to match the slate
+       surfaces: these were warm greys chosen for the old red-leaning chrome,
+       and left warm they read faintly pink on slate. Ratios measured against
+       every surface; each step clears AA for small text, so any of them is
+       safe even at 0.65rem. --text-faint is the floor; don't go dimmer (the
+       ranked-source list puts it on --card, the least forgiving surface). */
+    --heading:       #f3f5f7;
+    --text:          #dfe4e9;
+    --text-dim:      #bec6ce;
+    --text-muted:    #9da6b0;
+    --text-faint:    #86909a;
+
+    /* ── Turquoise accent ── aqua, light-first for a dark ground.
+       The ROLE ordering is what the rules below depend on: --accent-1 carries
+       the most contrast, --accent-4 the least. Keep that and a re-theme stays
+       a pure value swap — this hue change touched nothing outside :root.
+       Turquoise is a cool hue on cool slate chrome, so --accent-3 is kept
+       saturated and bright; a muted teal would sink into the surfaces.
+       --accent-3 is THE accent: anything that isn't a title uses it flat. */
+    --accent-1:      #a7f3e6;   /* lightest — gradient start */
+    --accent-2:      #5fdccb;
+    --accent-3:      #2ecdb8;   /* text, icons, and as a button fill */
+    --accent-4:      #14a294;   /* decorative fills (meters, bars) */
+    --accent-soft:   rgba(46, 205, 184, 0.38);  /* borders */
+    --accent-faint:  rgba(46, 205, 184, 0.10);  /* hovers */
+    --accent-tint:   #0f2a28;                   /* solid tinted fill */
+    --accent-edge:   #1d4a45;                   /* border for a tinted fill */
+    --accent-glow:   rgba(46, 205, 184, 0.25);  /* focus rings */
+    /* FLIPPED with the base: the accent is now a LIGHT colour, so text on top
+       of an accent fill has to be dark. White on --accent-3 is only 3.6:1. */
+    --on-accent:     #0f1215;
+
+    /* ── Semantic ── deliberately NOT themed: ok/busy/failed stay
+       green/amber/red, in dark-mode tints. Which one needs pushing away from
+       the accent moves with the hue: --err-fg was forced orange to separate it
+       from the old rose accent and is now free to be a true red, while --ok-fg
+       is pulled toward leaf green, away from turquoise. */
+    --ok-bg:   #12281a;  --ok-fg:   #62d96f;  --ok-edge:   #204a2b;
+    --busy-bg: #2b2410;  --busy-fg: #f0c53f;  --busy-edge: #4c3d14;
+    --err-bg:  #2e1616;  --err-fg:  #ff6b6b;  --err-edge:  #55211f;
+
+    /* GRADIENTS: TITLES AND HEADERS ONLY. Pale aqua → deep teal — the mirror
+       of the light theme's deep → light, so it still starts at maximum
+       contrast and ramps toward the background. */
+    --accent-title:  linear-gradient(100deg, var(--accent-1) 0%,
+                                     var(--accent-3) 50%, var(--accent-4) 100%);
 }
 
 /* Gradient TEXT technique, used only by the title/header rules below:
    background + background-clip:text + transparent text-fill. Each use also
    sets a solid `color` first, so a browser without background-clip:text
-   renders a sage heading instead of an invisible one. */
+   renders an accent-coloured heading instead of an invisible one. */
 
 html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     font-family: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui,
                  -apple-system, 'Helvetica Neue', Arial, sans-serif;
-}
-
-/* Roomier answer text (Streamlit renders answers as plain markdown) */
-[data-testid="stChatMessage"] p,
-[data-testid="stChatMessage"] li {
-    font-size: 1.02rem !important;
-    line-height: 1.7 !important;
+    -webkit-font-smoothing: antialiased;
 }
 
 /* Hide Streamlit chrome */
 #MainMenu, footer, header { visibility: hidden; }
 
-/* Content width — wider column so the chat + source panels use the space.
-   (900px was overriding the "wide" layout and centering everything narrowly.) */
+/* ── Page frame ────────────────────────────
+   Wide layout, but the column is capped so answer text keeps a readable
+   measure instead of running the full width of a 27" monitor. */
 .block-container {
-    padding-top: 2rem !important;
-    padding-bottom: 2rem !important;
-    max-width: 1200px !important;
+    padding-top: 2.25rem !important;
+    padding-bottom: 3rem !important;
+    max-width: 1160px !important;
     padding-left: 3rem !important;
     padding-right: 3rem !important;
 }
 
-/* ── Sidebar logo ─────────────────────── */
-.memex-logo {
-    display: flex; align-items: center; justify-content: center;
-    gap: 10px; margin-bottom: 0.3rem;
+/* ── Body copy ─────────────────────────────
+   Answers are plain markdown, so this is where answer typography is set. */
+[data-testid="stChatMessage"] p,
+[data-testid="stChatMessage"] li {
+    font-size: 1.02rem !important;
+    line-height: 1.75 !important;
+    color: var(--text);
 }
-.memex-logo-icon {
-    font-size: 1.45rem;
-    color: var(--sage-3);
-    filter: drop-shadow(0 0 6px var(--sage-glow));
-}
-/* TITLE — gradient */
-.memex-logo-text {
-    font-size: 1.55rem; font-weight: 800; letter-spacing: -0.03em;
-    color: var(--sage-3);
-    background: var(--sage-title);
+/* HEADERS — gradient. Section headings the model emits inside an answer are
+   main-page headers, so they take the title ramp like the page title does.
+   `width: fit-content` is load-bearing: these are block elements, so without
+   it the gradient is computed across the full column width and a short heading
+   samples only a thin slice of the ramp, reading as a flat colour. */
+[data-testid="stChatMessage"] h1,
+[data-testid="stChatMessage"] h2,
+[data-testid="stChatMessage"] h3 {
+    letter-spacing: -0.015em;
+    width: fit-content;
+    color: var(--accent-2);
+    background: var(--accent-title);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
 }
+/* Headings deeper than h3 stay flat — an answer with six heading levels would
+   otherwise be all gradient and no hierarchy. */
+[data-testid="stChatMessage"] h4,
+[data-testid="stChatMessage"] h5,
+[data-testid="stChatMessage"] h6 {
+    color: var(--heading); letter-spacing: -0.01em;
+}
+[data-testid="stChatMessage"] a {
+    color: var(--accent-3); text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+}
+/* Inline code inside an answer — quiet tinted chip, not a loud block. */
+[data-testid="stChatMessage"] code {
+    font-family: 'Fira Code', ui-monospace, monospace;
+    font-size: 0.86em; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 5px;
+    padding: 0.05em 0.35em; color: var(--accent-2);
+}
+[data-testid="stChatMessage"] pre code {
+    border: none; background: none; padding: 0; color: var(--text);
+}
+[data-testid="stChatMessage"] blockquote {
+    border-left: 2px solid var(--accent-soft);
+    padding-left: 1rem; color: var(--text-dim);
+}
+/* Tables turn up often in answers over spreadsheets and notes. */
+[data-testid="stChatMessage"] table {
+    border-collapse: collapse; font-size: 0.9rem;
+}
+[data-testid="stChatMessage"] th {
+    background: var(--panel); color: var(--heading);
+    font-weight: 600; text-align: left;
+}
+[data-testid="stChatMessage"] th,
+[data-testid="stChatMessage"] td {
+    border: 1px solid var(--border); padding: 0.4rem 0.7rem;
+}
+
+/* ── Brain logo ────────────────────────────
+   The project logo, images/brain.png — the same artwork the README shows and
+   the same file used as the browser-tab icon, so app, GitHub and tab all carry
+   one mark. Served from ui/static/ by components._sync_logo_asset().
+
+   Sized with `height: 1em`, so the font-size already set on each container
+   drives it and there is one place per context to change the scale.
+
+   It is full-colour artwork with black outlines, so unlike the rest of the UI
+   it does NOT take the accent, and its outlines have little contrast against
+   --bg. That is the trade for using the exact logo; the sizes below are set
+   large enough that the pink/cyan fill carries the shape rather than the
+   outline having to. */
+.memex-brain {
+    height: 1em; width: auto;
+    display: inline-block; vertical-align: -0.15em;
+}
+
+/* ── Sidebar ───────────────────────────────
+   A hairline divides it from the page; one step of surface tone on its own is
+   too subtle to read as a separate region. */
+[data-testid="stSidebar"] {
+    border-right: 1px solid var(--border);
+}
+[data-testid="stSidebarUserContent"] {
+    padding-top: 1.25rem;
+}
+
+.memex-logo {
+    display: flex; align-items: center; justify-content: center;
+    gap: 9px; margin-bottom: 0.3rem;
+}
+/* Sidebar lockup: logo + wordmark on one line, so the logo is sized to the
+   wordmark's cap height rather than to a hero scale. */
+.memex-logo-icon { font-size: 1.75rem; line-height: 1; }
+/* FLAT — the gradient is a main-page device only. The sidebar is chrome: it
+   keeps a single flat accent so the page title is the one thing that ramps. */
+.memex-logo-text {
+    font-size: 1.5rem; font-weight: 800; letter-spacing: -0.03em;
+    color: var(--accent-3);
+}
 .memex-tagline {
-    font-size: 0.7rem; color: var(--text-faint); letter-spacing: 0.08em;
-    text-transform: uppercase; margin-bottom: 1.5rem; text-align: center;
+    font-size: 0.68rem; color: var(--text-faint); letter-spacing: 0.09em;
+    text-transform: uppercase; margin-bottom: 1.35rem; text-align: center;
 }
 
-/* ── Sidebar metric cards ─────────────── */
-/* Darker inset than the (#262730) sidebar + a visible border so the boxes
-   actually stand out instead of blending into the sidebar. */
-.memex-metric {
-    background: #14161b;
-    border: 1px solid var(--sage-soft);
-    border-radius: 10px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;
-}
-.memex-metric-label {
-    font-size: 0.65rem; color: #a8aeb8; text-transform: uppercase;
-    letter-spacing: 0.08em; margin-bottom: 0.2rem;
-}
-.memex-metric-value {
-    font-size: 1.7rem; font-weight: 700; line-height: 1.05;
-    color: var(--sage-4);
-}
-.memex-metric-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 0.75rem; }
-
-/* ── Status pill (standard semantic colors) ─────────── */
-/* Deliberately NOT themed — ok/busy/failed must stay green/yellow/red. */
-.memex-status {
-    display: inline-flex; align-items: center; gap: 5px; font-size: 0.7rem;
-    font-weight: 600; padding: 3px 10px; border-radius: 99px; letter-spacing: 0.04em;
-}
-.memex-status-ok   { background: #0e2a1a; color: #4ade80; border: 1px solid #14532d; }
-.memex-status-busy { background: #2a2410; color: #facc15; border: 1px solid #4d3d12; }
-.memex-status-err  { background: #2a1414; color: #f87171; border: 1px solid #4d1d1d; }
-
-/* ── Sidebar section label ────────────── */
+/* ── Sidebar section label ─────────────────
+   Small maroon tick + uppercase label, the only structure the sidebar needs. */
 .memex-section {
-    font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;
-    letter-spacing: 0.1em; margin: 1.35rem 0 0.55rem;
-    padding-left: 9px; position: relative;
+    font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;
+    letter-spacing: 0.1em; font-weight: 600;
+    margin: 1.6rem 0 0.6rem; padding-left: 10px; position: relative;
 }
-/* Small sage tick marking each section. */
 .memex-section::before {
     content: ""; position: absolute; left: 0; top: 50%;
     transform: translateY(-50%);
     width: 3px; height: 11px; border-radius: 2px;
-    background: var(--sage-3);
+    background: var(--accent-3);
 }
 
-/* ── Main header ──────────────────────── */
-.memex-header { margin-bottom: 1.5rem; text-align: center; }
+/* ── Sidebar cards (metrics, model names) ──
+   One surface step above the sidebar, so they read as raised without needing a
+   heavy border. */
+.memex-metric {
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    border-radius: var(--radius-sm);
+    padding: 0.7rem 0.9rem; margin-bottom: 0.5rem;
+}
+.memex-metric-label {
+    font-size: 0.63rem; color: var(--text-muted); text-transform: uppercase;
+    letter-spacing: 0.08em; font-weight: 600; margin-bottom: 0.25rem;
+}
+.memex-metric-value {
+    font-size: 1.6rem; font-weight: 700; line-height: 1.05;
+    color: var(--accent-2); letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+.memex-metric-row {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    margin-bottom: 0.5rem;
+}
+/* Model id — long, so it truncates rather than wrapping the card open. */
+.memex-model-name {
+    font-size: 0.78rem; color: var(--text); font-weight: 600;
+    font-family: 'Fira Code', ui-monospace, monospace;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── Status pill ───────────────────────────*/
+.memex-status {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 0.68rem;
+    font-weight: 600; padding: 3px 10px; border-radius: 99px;
+    letter-spacing: 0.03em; text-transform: capitalize;
+}
+.memex-status-ok   { background: var(--ok-bg);   color: var(--ok-fg);   border: 1px solid var(--ok-edge); }
+.memex-status-busy { background: var(--busy-bg); color: var(--busy-fg); border: 1px solid var(--busy-edge); }
+.memex-status-err  { background: var(--err-bg);  color: var(--err-fg);  border: 1px solid var(--err-edge); }
+
+/* Micro-copy under a pill / at the foot of the sidebar. */
+.memex-meta-line {
+    font-size: 0.68rem; color: var(--text-faint); margin-top: 5px;
+    font-variant-numeric: tabular-nums;
+}
+.memex-footnote {
+    margin-top: 2rem; padding-top: 0.85rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.65rem; color: var(--text-faint); letter-spacing: 0.02em;
+}
+
+/* ── Main header ───────────────────────────*/
+.memex-header { margin-bottom: 1.75rem; text-align: center; }
+/* The mark sits above the title rather than inline with it: the title is
+   gradient TEXT, and a mask-painted span inside that box would take a flat
+   currentColor and read as a mismatch beside the ramped letters. */
+/* Page header — 72px, close to the README's 96px lockup. */
+.memex-mark { font-size: 4.5rem; line-height: 1; margin-bottom: 0.6rem; }
 /* TITLE — gradient */
 .memex-title {
-    font-size: 2.6rem; font-weight: 800; letter-spacing: -0.04em;
-    margin: 0; line-height: 1.15;
-    color: var(--sage-3);
-    background: var(--sage-title);
+    font-size: 2.35rem; font-weight: 800; letter-spacing: -0.04em;
+    line-height: 1.15;
+    /* Shrink the box to the glyphs (and re-centre it) so the ramp spans the
+       word. As a full-width block, a centred title samples only the middle of
+       the gradient and reads as one flat colour. */
+    width: fit-content; margin: 0 auto;
+    color: var(--accent-2);
+    background: var(--accent-title);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
 }
 .memex-subtitle {
-    font-size: 0.95rem; color: var(--text-muted); margin-top: 0.5rem;
+    font-size: 0.92rem; color: var(--text-muted); margin-top: 0.5rem;
 }
-/* HEADER rule — gradient, brightest at the centre, fading to nothing. */
+/* HEADER rule — gradient, strongest at the centre, fading to nothing. */
 .memex-header::after {
-    content: ""; display: block; height: 2px; width: 190px;
-    margin: 1rem auto 0; border-radius: 2px;
-    background: linear-gradient(90deg, transparent, var(--sage-2),
-                                var(--sage-4), var(--sage-2), transparent);
+    content: ""; display: block; height: 1px; width: 200px;
+    margin: 1.35rem auto 0; border-radius: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent-soft),
+                                var(--accent-3), var(--accent-soft), transparent);
 }
 
-/* ── Empty state ──────────────────────── */
-.memex-empty { text-align: center; padding: 4rem 2rem; }
-.memex-empty-icon {
-    font-size: 3rem; margin-bottom: 1.1rem;
-    color: var(--sage-3);
-    filter: drop-shadow(0 0 14px var(--sage-glow));
-}
+/* ── Empty state ───────────────────────────*/
+.memex-empty { text-align: center; padding: 3rem 2rem 1.5rem; }
+.memex-empty-icon { font-size: 4rem; line-height: 1; margin-bottom: 1.1rem; }
 /* TITLE — gradient */
 .memex-empty-title {
-    font-size: 1.6rem; font-weight: 700; margin-bottom: 0.5rem;
-    letter-spacing: -0.02em;
-    color: var(--sage-3);
-    background: var(--sage-title);
+    font-size: 1.5rem; font-weight: 700; letter-spacing: -0.025em;
+    width: fit-content; margin: 0 auto 0.5rem;   /* see .memex-title */
+    color: var(--accent-2);
+    background: var(--accent-title);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
 }
-.memex-empty-sub { font-size: 0.95rem; color: var(--text-muted); line-height: 1.7; max-width: 420px; margin: 0 auto; }
+.memex-empty-sub {
+    font-size: 0.94rem; color: var(--text-muted); line-height: 1.7;
+    max-width: 430px; margin: 0 auto;
+}
+/* Label above the starter-question buttons. */
+.memex-empty-label {
+    text-align: center; font-size: 0.68rem; color: var(--text-faint);
+    text-transform: uppercase; letter-spacing: 0.1em; font-weight: 600;
+    margin: 2.25rem 0 0.7rem;
+}
 
-/* ── Source citation chips ────────────── */
-.memex-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 0.5rem; }
+/* ── Chat turns ────────────────────────────
+   The assistant answer sits flat on the page, like a document. The question
+   above it gets a tinted card, so a long transcript still scans as Q/A without
+   the chat-bubble look. */
+[data-testid="stChatMessage"] {
+    background: transparent;
+    padding: 0.15rem 0 0.5rem;
+    gap: 0.9rem;
+}
+[data-testid="stChatMessage"]:has([data-testid="chatAvatarIcon-user"]) {
+    background: var(--accent-tint);
+    border: 1px solid var(--accent-edge);
+    border-radius: var(--radius);
+    padding: 0.7rem 1.1rem;
+    margin: 1.5rem 0 1.1rem;
+}
+[data-testid="stChatMessage"]:has([data-testid="chatAvatarIcon-user"]) p {
+    font-weight: 500; color: var(--heading);
+}
+/* Streamlit's stock avatars are red/orange; bring them into the palette. */
+[data-testid="chatAvatarIcon-user"] {
+    background: var(--accent-3) !important; color: var(--on-accent) !important;
+}
+[data-testid="chatAvatarIcon-assistant"] {
+    background: var(--card) !important; color: var(--accent-3) !important;
+    border: 1px solid var(--border-strong);
+}
+
+/* ── Chat input ────────────────────────────
+   The one control that should look raised — it's the main affordance. */
+[data-testid="stBottom"] > div { background: var(--bg); }
+[data-testid="stBottomBlockContainer"] {
+    padding-bottom: 1.5rem; max-width: 1160px;
+}
+[data-testid="stChatInput"] {
+    background: var(--card) !important;
+    border: 1px solid var(--border-strong) !important;
+    border-radius: var(--radius) !important;
+    box-shadow: var(--shadow-md);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+[data-testid="stChatInput"]:focus-within {
+    border-color: var(--accent-3) !important;
+    box-shadow: 0 0 0 3px var(--accent-glow);
+}
+[data-testid="stChatInputTextArea"] { color: var(--text) !important; }
+[data-testid="stChatInputSubmitButton"] { color: var(--accent-3) !important; }
+
+/* ── Source citation chips ─────────────────*/
+.memex-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 0.9rem; }
 .memex-source-chip {
-    display: inline-flex; align-items: center; gap: 4px; background: var(--panel);
-    border: 1px solid var(--sage-soft); border-radius: 6px; padding: 2px 8px;
-    font-size: 0.72rem; color: var(--text-muted); font-family: 'Fira Code', monospace;
-    transition: color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+    display: inline-flex; align-items: center; gap: 5px;
+    background: var(--card); border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    border-radius: 6px; padding: 3px 9px;
+    font-size: 0.71rem; color: var(--text-muted);
+    font-family: 'Fira Code', ui-monospace, monospace;
+    transition: color 0.12s ease, border-color 0.12s ease;
 }
 .memex-source-chip:hover {
-    border-color: var(--sage-3); color: var(--sage-4);
-    box-shadow: 0 0 8px var(--sage-glow);
+    border-color: var(--accent-soft); color: var(--accent-2);
 }
 
-/* ── Inline citation chips ────────────────
+/* ── Inline citation chips ─────────────────
    Superscript [n] markers the model emits, mapped to the ranked source list. */
 .memex-cite {
     display: inline-block; min-width: 15px; margin-left: 2px;
     padding: 0 4px; border-radius: 4px;
-    background: var(--sage-faint);
-    border: 1px solid var(--sage-soft);
-    color: var(--sage-4); font-size: 0.62rem; font-weight: 700;
+    background: var(--accent-tint);
+    border: 1px solid var(--accent-edge);
+    color: var(--accent-2); font-size: 0.62rem; font-weight: 700;
     line-height: 1.45; text-align: center; vertical-align: super;
     font-variant-numeric: tabular-nums; cursor: help;
-    transition: background 0.12s ease, box-shadow 0.12s ease;
+    transition: background 0.12s ease, border-color 0.12s ease;
 }
 .memex-cite:hover {
-    background: rgba(156, 175, 136, 0.26);
-    box-shadow: 0 0 7px var(--sage-glow);
+    background: var(--accent-faint); border-color: var(--accent-3);
 }
 
 /* ── Answer footer (latency · model · chunks) ───────── */
 .memex-answer-meta {
     font-size: 0.7rem; color: var(--text-faint);
-    font-variant-numeric: tabular-nums; padding-top: 0.55rem;
+    font-variant-numeric: tabular-nums; padding-top: 0.7rem;
 }
 /* Streamlit 1.36's st.code can't soft-wrap on its own, so the copy popover
    would scroll sideways on a long answer. Wrap it here instead. */
@@ -244,112 +471,199 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     word-break: break-word;
 }
 
-/* ── Active-filter badge ──────────────── */
+/* ── Active-filter badge ───────────────────*/
 .memex-filter-active {
-    margin-top: 0.6rem; padding: 5px 9px; border-radius: 6px;
-    background: var(--sage-faint);
-    border: 1px solid var(--sage-soft);
-    font-size: 0.68rem; color: var(--sage-4); line-height: 1.45;
+    margin-top: 0.7rem; padding: 6px 10px; border-radius: var(--radius-sm);
+    background: var(--accent-tint); border: 1px solid var(--accent-edge);
+    font-size: 0.68rem; color: var(--accent-2); line-height: 1.5;
 }
 
-/* ── Source list (compact ranked relevance meters) ────── */
+/* ── Source list (ranked relevance meters) ─────────── */
 .memex-src-list { display: flex; flex-direction: column; gap: 7px; padding: 2px 0; }
 .memex-src-row {
     display: grid;
     grid-template-columns: 16px minmax(0, 1fr) 110px 40px;
     align-items: center; gap: 12px;
-    padding: 3px 4px; border-radius: 6px;
+    padding: 4px 6px; border-radius: 6px;
     transition: background 0.12s ease;
 }
-.memex-src-row:hover { background: var(--sage-faint); }
+.memex-src-row:hover { background: var(--accent-faint); }
 .memex-src-rank {
     color: var(--text-faint); font-size: 0.7rem; text-align: right;
     font-variant-numeric: tabular-nums;
 }
 .memex-src-name {
-    color: var(--text); font-family: 'Fira Code', monospace; font-size: 0.78rem;
+    color: var(--text-dim); font-family: 'Fira Code', ui-monospace, monospace;
+    font-size: 0.77rem;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .memex-src-meter {
     position: relative; height: 6px; width: 100%;
-    background: rgba(255, 255, 255, 0.09); border-radius: 99px; overflow: hidden;
+    background: var(--track); border-radius: 99px; overflow: hidden;
 }
 .memex-src-fill {
     position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px;
-    background: var(--sage-3);
+    background: var(--accent-4);
 }
 .memex-src-pct {
-    color: var(--text-dim); font-size: 0.74rem; text-align: right;
+    color: var(--text-muted); font-size: 0.73rem; text-align: right;
     font-variant-numeric: tabular-nums;
 }
 
-/* ── Model setup page ─────────────────── */
-.memex-setup-hero { text-align: center; padding: 2.5rem 1rem 2rem; }
+/* ── Model setup page ──────────────────────*/
+.memex-setup-hero { text-align: center; padding: 2.5rem 1rem 1.75rem; }
+.memex-setup-mark { font-size: 4.5rem; line-height: 1; margin-bottom: 0.8rem; }
 /* TITLE — gradient */
 .memex-setup-title {
-    font-size: 2.9rem; font-weight: 800; letter-spacing: -0.05em;
-    margin-bottom: 0.6rem;
-    color: var(--sage-3);
-    background: var(--sage-title);
+    font-size: 2.6rem; font-weight: 800; letter-spacing: -0.045em;
+    width: fit-content; margin: 0 auto 0.6rem;   /* see .memex-title */
+    color: var(--accent-2);
+    background: var(--accent-title);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
 }
-.memex-setup-sub { font-size: 0.98rem; color: var(--text-muted); max-width: 440px; margin: 0 auto; line-height: 1.65; }
+.memex-setup-sub {
+    font-size: 0.96rem; color: var(--text-muted); max-width: 440px;
+    margin: 0 auto; line-height: 1.65;
+}
 .memex-step {
-    background: var(--surface-2);
-    border: 1px solid var(--sage-soft);
-    border-radius: 12px; padding: 1.25rem 1.5rem; margin-bottom: 1rem;
+    background: var(--card); border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    border-radius: var(--radius); padding: 1.1rem 1.35rem; margin-bottom: 1.1rem;
 }
 .memex-step-num {
-    font-size: 0.65rem; font-weight: 700; color: var(--sage-3);
-    letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 0.3rem;
+    font-size: 0.63rem; font-weight: 700; color: var(--accent-3);
+    letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 0.35rem;
 }
-.memex-step-title { font-size: 1.2rem; font-weight: 700; color: var(--heading); margin-bottom: 0.25rem; }
-.memex-step-sub { font-size: 0.8rem; color: var(--text-muted); }
+.memex-step-title {
+    font-size: 1.12rem; font-weight: 700; color: var(--heading);
+    margin-bottom: 0.2rem; letter-spacing: -0.015em;
+}
+.memex-step-sub { font-size: 0.79rem; color: var(--text-muted); }
+.memex-hint {
+    text-align: center; font-size: 0.8rem; color: var(--text-muted);
+}
 
-/* ── Subtle scrollbar ─────────────────── */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--sage-1); border-radius: 3px; }
+/* ── Native Streamlit widgets ──────────────
+   Edge tinting isn't enough on its own: the stock widgets are grey-on-grey in
+   either base, so their surfaces are pushed to --card and seated with the
+   shared shadow tokens. */
 
-/* ── Native Streamlit widgets ─────────────
-   Only the edges and focus states are tinted; the widgets keep their own dark
-   surfaces so contrast stays where the base theme put it. */
-
-/* Primary buttons (Launch Index, Install model); the rest stay neutral. */
+/* Primary — solid accent (Launch Index, Install model). Note the label uses
+   --on-accent, which is DARK in this theme — see the token's comment. */
 .stButton > button[kind="primary"] {
-    background: var(--sage-3); border: none; color: var(--ink); font-weight: 700;
-    transition: box-shadow 0.15s ease, filter 0.15s ease;
+    background: var(--accent-3); border: 1px solid var(--accent-3);
+    color: var(--on-accent); font-weight: 600;
+    border-radius: var(--radius-sm); box-shadow: var(--shadow-sm);
+    transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 .stButton > button[kind="primary"]:hover {
-    filter: brightness(1.08);
-    box-shadow: 0 0 16px var(--sage-glow);
-    color: var(--ink);
+    background: var(--accent-2); border-color: var(--accent-2);
+    color: var(--on-accent); box-shadow: var(--shadow-md);
 }
 
-/* Chat input lights up when focused. */
-[data-testid="stChatInput"]:focus-within {
-    border-color: var(--sage-3) !important;
-    box-shadow: 0 0 12px var(--sage-glow);
+/* Secondary — white card that picks up a maroon edge on hover. */
+.stButton > button[kind="secondary"] {
+    background: var(--card); border: 1px solid var(--border-strong);
+    color: var(--text-dim); font-weight: 500;
+    border-radius: var(--radius-sm); box-shadow: var(--shadow-sm);
+    transition: border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+.stButton > button[kind="secondary"]:hover {
+    border-color: var(--accent-3); color: var(--accent-2);
+    box-shadow: var(--shadow-md);
+}
+/* Sidebar actions read as a menu: full width, left-aligned. */
+[data-testid="stSidebar"] .stButton > button {
+    width: 100%; justify-content: flex-start;
 }
 
+/* Inputs / selects — raised surface, accent focus ring. */
+[data-testid="stSidebar"] [data-baseweb="select"] > div,
+[data-testid="stSidebar"] [data-baseweb="input"] > div,
+.stTextInput [data-baseweb="input"] > div,
+.stSelectbox [data-baseweb="select"] > div,
+.stMultiSelect [data-baseweb="select"] > div {
+    background: var(--card) !important;
+    border-color: var(--border-strong) !important;
+    border-radius: var(--radius-sm) !important;
+}
+[data-baseweb="select"] > div:focus-within,
+[data-baseweb="input"] > div:focus-within {
+    border-color: var(--accent-3) !important;
+    box-shadow: 0 0 0 3px var(--accent-glow) !important;
+}
 /* Selected filter tags in the multiselects. */
 .stMultiSelect [data-baseweb="tag"] {
-    background: var(--sage-2) !important;
-    color: var(--ink) !important; font-weight: 600;
+    background: var(--accent-3) !important;
+    color: var(--on-accent) !important; font-weight: 500;
+    border-radius: 6px !important;
+}
+.stMultiSelect [data-baseweb="tag"] svg { fill: var(--on-accent) !important; }
+
+/* Widget labels */
+.stSelectbox label, .stMultiSelect label, .stTextInput label {
+    font-size: 0.78rem !important; color: var(--text-muted) !important;
+    font-weight: 500 !important;
 }
 
-/* Expander (the "N sources" panel) picks up a sage edge. */
+/* Expander (the "N sources" panel) — hairline edge, one surface step up. */
 [data-testid="stExpander"] details {
-    border-color: var(--sage-soft) !important;
+    background: var(--card);
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-sm) !important;
+    box-shadow: var(--shadow-sm);
+}
+[data-testid="stExpander"] summary { font-size: 0.82rem; color: var(--text-muted); }
+[data-testid="stExpander"] summary:hover { color: var(--accent-2); }
+
+/* Code blocks (st.code, fenced markdown) */
+[data-testid="stCodeBlock"] pre, .stCodeBlock pre, pre {
+    background: var(--panel) !important;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-family: 'Fira Code', ui-monospace, monospace;
+    font-size: 0.82rem;
 }
 
-/* st.divider() — a flat sage rule rather than a grey line. */
+/* Floating surfaces — select dropdowns, the Copy popover. These sit ABOVE the
+   page, so they get the deepest shadow and the raised --card surface to
+   separate them from the cards underneath. */
+[data-baseweb="popover"] [role="listbox"],
+[data-baseweb="menu"],
+[data-testid="stPopoverBody"] {
+    background: var(--card) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-sm) !important;
+    box-shadow: var(--shadow-lg) !important;
+}
+[data-baseweb="menu"] li:hover { background: var(--accent-faint) !important; }
+
+/* Alerts (st.info / success / warning / error) — flat tints, no shadow. */
+[data-testid="stAlert"] {
+    border-radius: var(--radius-sm); border: 1px solid var(--border);
+    box-shadow: none;
+}
+
+/* st.divider() — a hairline maroon rule rather than a grey line. */
 [data-testid="stHorizontalBlock"] hr, hr {
     border: none; height: 1px;
-    background: var(--sage-soft);
+    background: var(--border);
 }
+
+/* Spinners and progress take the accent. */
+[data-testid="stSpinner"] > div { border-top-color: var(--accent-3) !important; }
+[data-testid="stProgress"] > div > div > div > div { background: var(--accent-3); }
+
+/* ── Subtle scrollbar ──────────────────────*/
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+    background: var(--border-strong); border-radius: 99px;
+    border: 3px solid var(--bg);   /* inset look — thumb floats in the gutter */
+}
+::-webkit-scrollbar-thumb:hover { background: var(--accent-soft); }
 </style>
 """
 

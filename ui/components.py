@@ -7,6 +7,7 @@
 
 import math
 import re
+import shutil
 import streamlit as st
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -16,14 +17,51 @@ from agents.summarizer import SummarizerResponse
 from storage.manifest import Manifest
 
 
+# ── Logo asset ─────────────────────────────
+
+# The logo is images/brain.png — the same file the README shows and the same one
+# used as the browser-tab icon, so the app, GitHub and the tab all carry one
+# mark. images/ is the canonical location; Streamlit will only serve files out
+# of ui/static/, so a copy is kept there and refreshed whenever the canonical
+# file changes. Serving it (rather than inlining it as a base64 data URI) means
+# the browser caches it once instead of re-receiving ~64 KB on every rerun —
+# the same reasoning behind bundling the webfonts as files.
+_ROOT      = Path(__file__).resolve().parents[1]
+_LOGO_SRC  = _ROOT / "images" / "brain.png"
+_LOGO_DST  = _ROOT / "ui" / "static" / "brain.png"
+LOGO_URL   = "app/static/brain.png"
+
+# Relative, so it also resolves when Streamlit runs under a baseUrlPath.
+BRAIN_IMG  = f'<img class="memex-brain" src="{LOGO_URL}" alt="Memex logo">'
+
+
+def _sync_logo_asset() -> None:
+    """Copy images/brain.png into ui/static/ when it's missing or out of date.
+
+    Keeps one source of truth: replacing the logo in images/ is enough, and the
+    served copy catches up on the next run instead of silently going stale.
+    """
+    if not _LOGO_SRC.is_file():
+        return
+    src = _LOGO_SRC.stat()
+    if (not _LOGO_DST.is_file()
+            or _LOGO_DST.stat().st_size != src.st_size
+            or _LOGO_DST.stat().st_mtime < src.st_mtime):
+        _LOGO_DST.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(_LOGO_SRC, _LOGO_DST)
+
+
+_sync_logo_asset()
+
+
 # ── Sidebar ────────────────────────────────
 
 def render_sidebar_header() -> None:
     """Memex logo and tagline."""
     st.sidebar.markdown(
-        """
+        f"""
         <div class="memex-logo">
-            <span class="memex-logo-icon">◈</span>
+            <span class="memex-logo-icon">{BRAIN_IMG}</span>
             <span class="memex-logo-text">Memex</span>
         </div>
         <div class="memex-tagline">Your machine knows you</div>
@@ -71,15 +109,13 @@ def render_index_status(stats: dict) -> None:
         st.sidebar.markdown(
             f"""
             <span class="memex-status {pill_class}">{icon} {last_status}</span>
-            <div style="font-size:0.68rem;color:#9aa0ab;margin-top:4px">
-                {readable} · {last_indexed} files
-            </div>
+            <div class="memex-meta-line">{readable} · {last_indexed} files</div>
             """,
             unsafe_allow_html=True,
         )
     else:
         st.sidebar.markdown(
-            '<div style="font-size:0.75rem;color:#9aa0ab;margin-top:2px">No index run yet</div>',
+            '<div class="memex-meta-line">No index run yet</div>',
             unsafe_allow_html=True,
         )
 
@@ -334,20 +370,47 @@ def render_filters(manifest: Manifest, total_files: int) -> RetrievalFilters:
 
 # ── Empty state ────────────────────────────
 
+# Openers offered on a fresh session. Deliberately broad — the index covers the
+# whole user profile, so these work without knowing what's in it.
+STARTER_QUESTIONS = (
+    "What have I been working on lately?",
+    "Which projects live on this machine?",
+    "Summarise my notes on machine learning",
+)
+
+
 def render_empty_state() -> None:
+    """
+    First-run hero plus one-click openers.
+
+    A starter button parks its text in `pending_query`; the chat loop picks that
+    up on the rerun and answers it as if it had been typed. `st.chat_input`
+    can't be written to programmatically, so the value has to travel via
+    session state rather than being pushed into the box.
+    """
     st.markdown(
         """
         <div class="memex-empty">
-            <div class="memex-empty-icon">◈</div>
             <div class="memex-empty-title">Ask anything about your files</div>
             <div class="memex-empty-sub">
                 Memex has indexed your documents, notes, and code.<br/>
                 Your entire knowledge base is one question away.
             </div>
         </div>
+        <div class="memex-empty-label">Try asking</div>
         """,
         unsafe_allow_html=True,
     )
+
+    # Keep the openers off the full page width — three buttons spread across
+    # 1160px read as a toolbar rather than as suggestions.
+    _, middle, _ = st.columns([1, 6, 1])
+    with middle:
+        for col, question in zip(st.columns(len(STARTER_QUESTIONS)), STARTER_QUESTIONS):
+            with col:
+                if col.button(question, key=f"starter_{question}", use_container_width=True):
+                    st.session_state["pending_query"] = question
+                    st.rerun()
 
 
 # ── Indexing banner ────────────────────────

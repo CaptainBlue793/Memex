@@ -7,6 +7,7 @@
 import streamlit as st
 from pathlib import Path
 
+from ui.components import BRAIN_IMG
 from utils.model_manager import OllamaManager, EmbeddingManager, validate_models_config
 from utils.logger import get_logger
 
@@ -14,15 +15,16 @@ log = get_logger(__name__)
 
 
 def render_model_setup(callback_on_complete=None) -> bool:
-    """Render model setup page. Returns True when models are ready."""
-    from ui.styles import inject_css
-    inject_css()
+    """Render model setup page. Returns True when models are ready.
 
+    CSS is already injected by app.py right after set_page_config, so this page
+    doesn't re-inject it — doing so emitted a second <style> block on every run.
+    """
     # Hero
     st.markdown(
-        """
+        f"""
         <div class="memex-setup-hero">
-            <div style="font-size:2.5rem;margin-bottom:0.75rem">◈</div>
+            <div class="memex-setup-mark">{BRAIN_IMG}</div>
             <div class="memex-setup-title">Welcome to Memex</div>
             <div class="memex-setup-sub">
                 Choose your AI models to get started.<br/>
@@ -98,7 +100,7 @@ def render_model_setup(callback_on_complete=None) -> bool:
         return st.session_state.get("launch_index_requested", False)
     else:
         st.markdown(
-            '<div style="text-align:center;font-size:0.8rem;color:#8a8f99;">'
+            '<div class="memex-hint">'
             'Select and confirm both models above to continue'
             '</div>',
             unsafe_allow_html=True,
