@@ -10,7 +10,7 @@ A local-first RAG system that indexes your documents and answers questions from 
 with citations, and without sending a single byte to the cloud.
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 143 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 179 tests passing
 </sub>
 
 </div>
@@ -100,10 +100,51 @@ rate. The harness indexes its corpus into a throwaway store, so it never touches
 index. Results land in `eval/results/*.json`, making this a regression guard — re-run it
 after changing the embedder, `top_k`, `rrf_k`, or chunk size.
 
-> **Honest caveat:** the current corpus is 5 topically distinct documents and 8 questions,
-> and scores 1.0 on every metric. That proves the harness works; it does *not* prove
-> retrieval is good. Near-duplicate documents and questions that plausibly match two
-> sources are the next step.
+**The corpus is built to be hard.** A benchmark of unrelated documents is worthless: every
+question is answerable by topic alone and every metric pins at 1.0 no matter what you change.
+So the 23 documents are deliberately *crowded* — 4 consensus protocols, 5 documents about
+attention, 4 vector stores, 4 Python topics, 3 image-translation models, and two config files
+that differ only in their numbers. Answering correctly means ranking within a cluster, not
+finding one.
+
+Each of the 42 questions is tagged with the capability it probes, so a regression can be
+attributed instead of merely observed:
+
+| Category | What it isolates |
+|---|---|
+| `near-duplicate` | ranking *within* a topical cluster |
+| `contrastive` | one distinguishing detail — paired vs unpaired, exact vs approximate |
+| `ambiguous` | several documents legitimately answer; Recall@5 is the real metric |
+| `lexical` | exact identifiers (`MEMEX-E402`, `lru_cache`, `PatchGAN`) — the BM25 half |
+| `paraphrase` | almost no vocabulary shared with the source — the dense half |
+| `multi-hop` | needs two documents, so Recall@5 separates one from both |
+| `distractor` | a document sharing a keyword in another sense (attention in psychology) |
+
+On the full pipeline that scores **Hit@1 97.6% · Hit@3 100% · MRR 0.988 · Recall@5 100%**,
+with **100% keyword coverage** and **100% expected-source citation** on the generated answers.
+Those last two say the LLM stays grounded in what retrieval handed it; the retrieval numbers
+are the ones that move when you change the pipeline:
+
+| Config | Hit@1 | MRR | `paraphrase` | `lexical` |
+|---|---|---|---|---|
+| **full** (hybrid + re-rank) | **97.6%** | **0.988** | 100% | 100% |
+| dense only (no BM25) | 97.6% | 0.988 | 100% | 100% |
+| no re-ranker | 95.2% | 0.972 | 75% | 100% |
+| dense only, no re-ranker | 90.5% | 0.948 | 50% | 86% |
+
+Three things fall out of that, none of which the old 5-document corpus could have shown:
+
+- **The cross-encoder earns its cost.** Paraphrased questions — the ones sharing no vocabulary
+  with their source — drop from 100% to 50% Hit@1 without it.
+- **BM25 is insurance, not a win at this scale.** Removing it changes nothing while the
+  re-ranker is present, and only shows up (lexical 100% → 86%) once the re-ranker is gone. On
+  23 documents the dense retriever already surfaces the right chunk; the keyword index is
+  there for the 42,743-chunk real index, and this corpus is too small to demonstrate that.
+  Stated plainly because the alternative is implying a measurement that wasn't taken.
+- **Negation is the live weakness.** The one full-pipeline miss is *"which image translation
+  model requires matched training pairs?"* — `cyclegan.md` ranks first because it opens with
+  "without needing matched pairs", so it matches every content word while being exactly wrong.
+  The re-ranker actively causes this one: without it, the case passes.
 
 ## Quickstart
 
@@ -151,8 +192,8 @@ ingestion/    watcher · parser · chunker · embedder
 storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · schema.sql
 agents/       router · query_agent · reranker · summarizer · memory_updater · graph
 ui/           Streamlit app · model setup · components · styles
-eval/         harness · golden set · corpus · CLI runner
-tests/        143 unit tests
+eval/         harness · golden set · corpus (23 docs) · CLI runner
+tests/        179 unit tests
 config.yaml   all configuration
 main.py       entry point (pre-flight checks → launches UI)
 ```
@@ -163,7 +204,7 @@ main.py       entry point (pre-flight checks → launches UI)
 pytest tests/ -q
 ```
 
-143 tests, ~85 seconds. Your real index is never touched — the vector store, manifest, and
+179 tests, ~110 seconds. Your real index is never touched — the vector store, manifest, and
 eval harness all run against temporary directories, and the watcher's event handlers are
 driven with synthetic events against fakes. The embedder tests load the real embedding
 model, so the first run needs it present in the HuggingFace cache (or a network connection
@@ -192,11 +233,11 @@ to fetch it).
 
 ## Roadmap
 
-- [ ] Harder eval corpus — near-duplicate documents, ambiguous questions
+- [x] Harder eval corpus — near-duplicate documents, ambiguous questions
 - [ ] Inline numbered citations with clickable source links
 - [ ] OCR ingestion for scanned PDFs and images
 - [ ] Analytics page — index growth, query latency, retrieval quality over time
-- [ ] UI filters by file type, folder, and date
+- [x] UI filters by file type, folder, and date
 
 ## The name
 

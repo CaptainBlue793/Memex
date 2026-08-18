@@ -1,38 +1,257 @@
 # ─────────────────────────────────────────
 #  Memex — golden evaluation set
-#  Questions over eval/corpus/ with the source that should answer each and
+#
+#  Questions over eval/corpus/ with the source(s) that should answer each and
 #  keywords a grounded answer should contain. Keep keywords lenient (single
 #  distinctive words) so the metric rewards grounding, not exact phrasing.
+#
+#  Every case carries a `category` naming the retrieval capability it probes,
+#  so a regression can be attributed rather than merely observed:
+#
+#    near-duplicate — the answer sits among topically near-identical documents;
+#                     getting it right means ranking *within* a cluster, not
+#                     just finding the cluster.
+#    contrastive    — several documents cover the topic and the answer turns on
+#                     one distinguishing detail (paired vs unpaired, exact vs
+#                     approximate, leader vs leaderless).
+#    ambiguous      — more than one document legitimately answers it. Hit@k is
+#                     easy here by construction; Recall@5 is the real metric.
+#    lexical        — hinges on an exact identifier (error code, symbol name,
+#                     index type) that dense embeddings blur together. This is
+#                     the BM25 half of hybrid retrieval being measured.
+#    paraphrase     — shares almost no vocabulary with its source, so keyword
+#                     search cannot help. The dense half being measured.
+#    multi-hop      — needs two documents; only Recall@5 can tell the difference
+#                     between finding one of them and finding both.
+#    distractor     — another document shares a salient keyword in a different
+#                     sense ("attention" in psychology vs in Transformers).
+#
+#  The corpus is deliberately clustered — 4 consensus protocols, 5 attention
+#  documents, 4 vector stores, 4 Python topics, 3 image-translation models, and
+#  two near-identical config versions — so that nothing here can be answered by
+#  topic-matching alone.
 # ─────────────────────────────────────────
 
-- question: "What loss does CycleGAN use to keep translations faithful?"
-  expected_sources: ["cyclegan.md"]
-  expected_keywords: ["consistency"]
-
-- question: "What is the cycle-consistency loss supposed to guarantee?"
-  expected_sources: ["cyclegan.md"]
-  expected_keywords: ["original"]
-
-- question: "Which database does Memex use to store its embeddings?"
-  expected_sources: ["chromadb.md"]
-  expected_keywords: ["ChromaDB"]
-
-- question: "How does ChromaDB measure similarity between vectors?"
-  expected_sources: ["chromadb.md"]
-  expected_keywords: ["cosine"]
-
-- question: "How do Python decorators change a function's behaviour?"
-  expected_sources: ["decorators.md"]
-  expected_keywords: ["wrap"]
+# ── Consensus cluster: raft · paxos · zab · raft-log-replication ──
 
 - question: "How does Raft choose a leader?"
   expected_sources: ["raft.md"]
   expected_keywords: ["election"]
+  category: near-duplicate
 
 - question: "What prevents a split vote during Raft leader election?"
   expected_sources: ["raft.md"]
   expected_keywords: ["timeout"]
+  category: near-duplicate
+
+- question: "What RPC does a Raft leader send to replicate an entry to its followers?"
+  expected_sources: ["raft-log-replication.md"]
+  expected_keywords: ["AppendEntries"]
+  category: lexical
+
+- question: "When is a log entry considered committed in Raft?"
+  expected_sources: ["raft-log-replication.md"]
+  expected_keywords: ["majority"]
+  category: near-duplicate
+
+- question: "Which protocol divides time into numbered epochs?"
+  expected_sources: ["zab.md"]
+  expected_keywords: ["ZAB"]
+  category: near-duplicate
+
+- question: "Which consensus protocol has no stable leader in its basic form?"
+  expected_sources: ["paxos.md"]
+  expected_keywords: ["Paxos"]
+  category: contrastive
+
+- question: "What two phases does basic Paxos run?"
+  expected_sources: ["paxos.md"]
+  expected_keywords: ["prepare", "accept"]
+  category: near-duplicate
+
+- question: "Which consensus protocols elect a leader that the followers all defer to?"
+  expected_sources: ["raft.md", "zab.md"]
+  expected_keywords: ["leader"]
+  category: ambiguous
+
+- question: "How does Raft stop two servers campaigning at once, and how does a leader get an entry committed?"
+  expected_sources: ["raft.md", "raft-log-replication.md"]
+  expected_keywords: ["timeout", "majority"]
+  category: multi-hop
+
+# ── Attention cluster: attention · multi-head · cross · flash · psychology ──
 
 - question: "What three vectors does self-attention compute per token?"
   expected_sources: ["attention.md"]
   expected_keywords: ["query", "key", "value"]
+  category: near-duplicate
+
+- question: "Why use more than one attention head instead of a single one?"
+  expected_sources: ["multi-head-attention.md"]
+  expected_keywords: ["head"]
+  category: near-duplicate
+
+- question: "In encoder-decoder attention, where do the queries come from?"
+  expected_sources: ["cross-attention.md"]
+  expected_keywords: ["decoder"]
+  category: near-duplicate
+
+- question: "How is text conditioning injected into a diffusion model?"
+  expected_sources: ["cross-attention.md"]
+  expected_keywords: ["cross"]
+  category: paraphrase
+
+- question: "Does FlashAttention approximate the attention matrix?"
+  expected_sources: ["flash-attention.md"]
+  expected_keywords: ["exact"]
+  category: contrastive
+
+- question: "Which method gets its speedup from moving less memory rather than doing less arithmetic?"
+  expected_sources: ["flash-attention.md"]
+  expected_keywords: ["SRAM"]
+  category: paraphrase
+
+- question: "What is the cocktail party effect?"
+  expected_sources: ["attention-psychology.md"]
+  expected_keywords: ["conversation"]
+  category: distractor
+
+- question: "Why can I follow one voice in a crowded room and tune the rest out?"
+  expected_sources: ["attention-psychology.md"]
+  expected_keywords: ["filter"]
+  category: distractor
+
+- question: "Whose model describes unattended channels as turned down rather than switched off?"
+  expected_sources: ["attention-psychology.md"]
+  expected_keywords: ["Treisman"]
+  category: lexical
+
+# ── Vector store cluster: chromadb · faiss · qdrant · pgvector ──
+
+- question: "Which database does Memex use to store its embeddings?"
+  expected_sources: ["chromadb.md"]
+  expected_keywords: ["ChromaDB"]
+  category: near-duplicate
+
+- question: "How does ChromaDB measure similarity between vectors?"
+  expected_sources: ["chromadb.md"]
+  expected_keywords: ["cosine"]
+  category: near-duplicate
+
+- question: "Which of these is a library rather than a database?"
+  expected_sources: ["faiss.md"]
+  expected_keywords: ["FAISS"]
+  category: contrastive
+
+- question: "Which vector store applies metadata filters during the graph traversal itself?"
+  expected_sources: ["qdrant.md"]
+  expected_keywords: ["Qdrant"]
+  category: near-duplicate
+
+- question: "Which option keeps embeddings alongside the relational data they describe?"
+  expected_sources: ["pgvector.md"]
+  expected_keywords: ["Postgres"]
+  category: paraphrase
+
+- question: "What does the ivfflat index type do?"
+  expected_sources: ["pgvector.md"]
+  expected_keywords: ["cluster"]
+  category: lexical
+
+- question: "Which of these support HNSW indexing?"
+  expected_sources: ["faiss.md", "qdrant.md", "pgvector.md"]
+  expected_keywords: ["HNSW"]
+  category: ambiguous
+
+# ── Python cluster: decorators · context-managers · generators · functools ──
+
+- question: "How do Python decorators change a function's behaviour?"
+  expected_sources: ["decorators.md"]
+  expected_keywords: ["wrap"]
+  category: near-duplicate
+
+- question: "Which two methods make up the context manager protocol?"
+  expected_sources: ["context-managers.md"]
+  expected_keywords: ["enter", "exit"]
+  category: near-duplicate
+
+- question: "What is the default maxsize for functools.lru_cache?"
+  expected_sources: ["functools-reference.md"]
+  expected_keywords: ["128"]
+  category: lexical
+
+- question: "How can a program walk through a sequence bigger than available memory?"
+  expected_sources: ["generators.md"]
+  expected_keywords: ["lazily"]
+  category: paraphrase
+
+- question: "Which Python features let you attach behaviour around code without editing that code?"
+  expected_sources: ["decorators.md", "context-managers.md"]
+  expected_keywords: ["wrap"]
+  category: ambiguous
+
+- question: "What should a decorator apply so the decorated function keeps its name and docstring, and what exactly does that copy across?"
+  expected_sources: ["decorators.md", "functools-reference.md"]
+  expected_keywords: ["wraps"]
+  category: multi-hop
+
+# ── Image translation cluster: cyclegan · pix2pix · stargan ──
+
+- question: "What loss does CycleGAN use to keep translations faithful?"
+  expected_sources: ["cyclegan.md"]
+  expected_keywords: ["consistency"]
+  category: near-duplicate
+
+- question: "What is the cycle-consistency loss supposed to guarantee?"
+  expected_sources: ["cyclegan.md"]
+  expected_keywords: ["original"]
+  category: near-duplicate
+
+- question: "Which image translation model requires matched training pairs?"
+  expected_sources: ["pix2pix.md"]
+  expected_keywords: ["pix2pix"]
+  category: contrastive
+
+- question: "What discriminator architecture does pix2pix use?"
+  expected_sources: ["pix2pix.md"]
+  expected_keywords: ["PatchGAN"]
+  category: lexical
+
+- question: "Which model covers many domains with a single generator?"
+  expected_sources: ["stargan.md"]
+  expected_keywords: ["StarGAN"]
+  category: near-duplicate
+
+- question: "Which image translation models translate the output back to the source domain during training?"
+  expected_sources: ["cyclegan.md", "stargan.md"]
+  expected_keywords: ["reconstruct"]
+  category: ambiguous
+
+# ── Versioned near-duplicates + error codes ──
+
+- question: "In the v2 retrieval config, how many candidates does the reranker score?"
+  expected_sources: ["memex-config-v2.md"]
+  expected_keywords: ["50"]
+  category: near-duplicate
+
+- question: "What embedding dimension did the v1 retrieval config use?"
+  expected_sources: ["memex-config-v1.md"]
+  expected_keywords: ["384"]
+  category: near-duplicate
+
+- question: "Which config version switched hybrid retrieval on?"
+  expected_sources: ["memex-config-v2.md"]
+  # Just the digit: the answer here *is* the version number, and the model may
+  # write it as "v2" or "version 2". A wrong answer says 1 and still fails.
+  expected_keywords: ["2"]
+  category: contrastive
+
+- question: "What does error MEMEX-E402 mean?"
+  expected_sources: ["error-codes.md"]
+  expected_keywords: ["manifest"]
+  category: lexical
+
+- question: "Which error code means Ollama could not be reached?"
+  expected_sources: ["error-codes.md"]
+  expected_keywords: ["E502"]
+  category: lexical

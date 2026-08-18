@@ -22,7 +22,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import yaml
 
-from eval.harness import EvalCase, aggregate, evaluate_case, format_report
+from eval.harness import (
+    EvalCase,
+    aggregate,
+    aggregate_by_category,
+    evaluate_case,
+    format_report,
+)
 
 
 def load_golden(path: str) -> list[EvalCase]:
@@ -32,6 +38,7 @@ def load_golden(path: str) -> list[EvalCase]:
             question=d["question"],
             expected_sources=d["expected_sources"],
             expected_keywords=d.get("expected_keywords", []),
+            category=d.get("category", "general"),
         )
         for d in data
     ]
@@ -111,10 +118,12 @@ def main() -> None:
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "aggregate": aggregate(results),
+        "by_category": aggregate_by_category(results),
         "answers_evaluated": summarizer is not None,
         "cases": [
             {
                 "question": r.case.question,
+                "category": r.case.category,
                 "expected_sources": r.case.expected_sources,
                 "retrieved_sources": r.retrieved_sources,
                 "hit@1": r.hit_at_1,

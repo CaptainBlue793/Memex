@@ -20,6 +20,11 @@ class EvalCase:
     question: str
     expected_sources: list[str]                     # file name(s) that answer it
     expected_keywords: list[str] = field(default_factory=list)
+    # Which retrieval capability this question probes — "lexical", "paraphrase",
+    # "near-duplicate", … See eval/golden.yaml for the vocabulary. A single
+    # aggregate score hides *which* half of hybrid retrieval regressed; the
+    # per-category breakdown is what makes a drop actionable.
+    category: str = "general"
 
 
 @dataclass
@@ -137,6 +142,24 @@ def aggregate(results: list[CaseResult]) -> dict:
     }
 
 
+def aggregate_by_category(results: list[CaseResult]) -> dict[str, dict]:
+    """
+    `aggregate()` per question category, so a drop can be attributed.
+
+    Hit@1 falling while lexical questions stay perfect points at the dense
+    retriever or the reranker; lexical alone collapsing points at the BM25
+    index. One overall number can't distinguish those.
+
+    Buckets come back in first-appearance order (`format_report` sorts them for
+    display), and every case lands in exactly one, so the bucket sizes always
+    sum to the overall `n_cases`.
+    """
+    buckets: dict[str, list[CaseResult]] = {}
+    for r in results:
+        buckets.setdefault(r.case.category, []).append(r)
+    return {name: aggregate(rs) for name, rs in buckets.items()}
+
+
 def format_report(results: list[CaseResult], answers_evaluated: bool = True) -> str:
     """Human-readable per-case table + aggregate summary."""
     agg = aggregate(results)
@@ -144,7 +167,7 @@ def format_report(results: list[CaseResult], answers_evaluated: bool = True) -> 
 
     for i, r in enumerate(results, start=1):
         ok = "✓" if r.hit_at_1 else ("~" if r.hit_at_3 else "✗")
-        lines.append(f"[{ok}] Q{i}: {r.case.question}")
+        lines.append(f"[{ok}] Q{i} ({r.case.category}): {r.case.question}")
         lines.append(f"      expected: {r.case.expected_sources}")
         lines.append(
             f"      retrieved: {r.retrieved_sources[:5]}  "
@@ -154,6 +177,20 @@ def format_report(results: list[CaseResult], answers_evaluated: bool = True) -> 
             lines.append(
                 f"      answer: keyword_cov={r.keyword_coverage:.0%}  "
                 f"cited_expected_source={'yes' if r.source_cited else 'no'}"
+            )
+        lines.append("")
+
+    by_cat = aggregate_by_category(results)
+    if len(by_cat) > 1:
+        lines.append("-" * 72)
+        lines.append("  BY CATEGORY")
+        lines.append(f"    {'':16s} {'n':>3s}  {'Hit@1':>6s} {'Hit@3':>6s} "
+                     f"{'MRR':>6s} {'Rec@5':>6s}")
+        for name, a in sorted(by_cat.items()):
+            lines.append(
+                f"    {name:16s} {a['n_cases']:>3d}  "
+                f"{a['hit@1']:>6.0%} {a['hit@3']:>6.0%} "
+                f"{a['mrr']:>6.3f} {a['recall@5']:>6.0%}"
             )
         lines.append("")
 

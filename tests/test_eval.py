@@ -11,14 +11,28 @@ import yaml
 from eval.harness import (
     EvalCase,
     aggregate,
+    aggregate_by_category,
     dedupe,
     evaluate_case,
+    format_report,
     hit_at_k,
     keyword_coverage,
     recall_at_k,
     reciprocal_rank,
     source_cited,
 )
+
+# The category vocabulary golden.yaml is allowed to use. A typo'd category would
+# otherwise silently create a one-case bucket in the report.
+CATEGORIES = {
+    "near-duplicate",
+    "contrastive",
+    "ambiguous",
+    "lexical",
+    "paraphrase",
+    "multi-hop",
+    "distractor",
+}
 
 
 # ── Retrieval metrics ──────────────────────
@@ -102,18 +116,123 @@ class TestScoring:
         assert aggregate([]) == {}
 
 
+# ── Per-category breakdown ─────────────────
+
+class TestCategoryBreakdown:
+
+    def test_category_defaults_to_general(self):
+        assert EvalCase("q", ["doc.md"]).category == "general"
+
+    def test_aggregate_by_category_splits_buckets(self):
+        lex = EvalCase("q1", ["a.md"], ["k"], category="lexical")
+        para = EvalCase("q2", ["b.md"], ["k"], category="paraphrase")
+        results = [
+            evaluate_case(lex, ["a.md"], "k", ["a.md"]),          # lexical hit
+            evaluate_case(lex, ["z.md", "a.md"], "k", ["a.md"]),  # lexical rank 2
+            evaluate_case(para, ["z.md"], "nope", []),            # paraphrase miss
+        ]
+        by_cat = aggregate_by_category(results)
+
+        assert set(by_cat) == {"lexical", "paraphrase"}
+        assert by_cat["lexical"]["n_cases"] == 2
+        assert by_cat["lexical"]["hit@1"] == 0.5      # one at rank 1, one at rank 2
+        assert by_cat["lexical"]["hit@3"] == 1.0
+        assert by_cat["paraphrase"]["n_cases"] == 1
+        assert by_cat["paraphrase"]["mrr"] == 0.0
+
+    def test_aggregate_by_category_empty(self):
+        assert aggregate_by_category([]) == {}
+
+    def test_category_totals_match_overall(self):
+        """Every case lands in exactly one bucket — no double counting, none dropped."""
+        cases = [
+            EvalCase("q1", ["a.md"], category="lexical"),
+            EvalCase("q2", ["b.md"], category="ambiguous"),
+            EvalCase("q3", ["c.md"], category="lexical"),
+        ]
+        results = [evaluate_case(c, ["a.md"], "", []) for c in cases]
+        by_cat = aggregate_by_category(results)
+        assert sum(a["n_cases"] for a in by_cat.values()) == aggregate(results)["n_cases"]
+
+    def test_report_includes_breakdown_when_categories_differ(self):
+        lex = EvalCase("q1", ["a.md"], category="lexical")
+        para = EvalCase("q2", ["b.md"], category="paraphrase")
+        report = format_report(
+            [evaluate_case(lex, ["a.md"], "", []), evaluate_case(para, ["b.md"], "", [])],
+            answers_evaluated=False,
+        )
+        assert "BY CATEGORY" in report
+        assert "lexical" in report and "paraphrase" in report
+
+    def test_report_omits_breakdown_for_a_single_category(self):
+        """One bucket restates the overall numbers — noise, not signal."""
+        case = EvalCase("q", ["a.md"], category="lexical")
+        report = format_report([evaluate_case(case, ["a.md"], "", [])],
+                               answers_evaluated=False)
+        assert "BY CATEGORY" not in report
+
+
 # ── Golden set + corpus integrity ──────────
+
+EVAL_DIR = Path(__file__).resolve().parents[1] / "eval"
+
+
+def _golden() -> list[dict]:
+    return yaml.safe_load((EVAL_DIR / "golden.yaml").read_text(encoding="utf-8"))
+
+
+def _corpus_files() -> set[str]:
+    return {p.name for p in (EVAL_DIR / "corpus").glob("*.md")}
+
 
 class TestGoldenSet:
 
     def test_golden_loads_and_matches_corpus(self):
-        eval_dir = Path(__file__).resolve().parents[1] / "eval"
-        golden = yaml.safe_load((eval_dir / "golden.yaml").read_text(encoding="utf-8"))
-        corpus_files = {p.name for p in (eval_dir / "corpus").glob("*.md")}
+        golden, corpus_files = _golden(), _corpus_files()
 
-        assert len(golden) >= 5
+        assert len(golden) >= 30
         for case in golden:
             assert case["question"].strip()
             # every expected source must actually exist in the corpus
             for src in case["expected_sources"]:
                 assert src in corpus_files, f"golden references missing corpus file: {src}"
+
+    def test_questions_are_unique(self):
+        questions = [c["question"] for c in _golden()]
+        assert len(questions) == len(set(questions))
+
+    def test_every_case_has_a_known_category(self):
+        for case in _golden():
+            assert case["category"] in CATEGORIES, (
+                f"unknown category {case['category']!r} on: {case['question']}"
+            )
+
+    def test_every_category_is_exercised(self):
+        """
+        Each category measures a different part of the pipeline. If one empties
+        out, the eval silently stops watching that part — lose all the lexical
+        cases and a broken BM25 index scores a clean sheet.
+        """
+        present = {c["category"] for c in _golden()}
+        assert present == CATEGORIES, f"unexercised categories: {CATEGORIES - present}"
+
+    def test_multi_source_categories_really_are_multi_source(self):
+        """`ambiguous` and `multi-hop` are defined by needing more than one source."""
+        for case in _golden():
+            if case["category"] in {"ambiguous", "multi-hop"}:
+                assert len(case["expected_sources"]) > 1, case["question"]
+            else:
+                assert len(case["expected_sources"]) == 1, case["question"]
+
+    def test_corpus_is_large_enough_to_be_hard(self):
+        """
+        The point of the corpus is topical crowding. With a handful of unrelated
+        documents every question is answerable by topic alone and the metrics
+        saturate at 1.0 no matter how retrieval is tuned.
+        """
+        assert len(_corpus_files()) >= 20
+
+    def test_no_orphan_corpus_files(self):
+        """Distractors earn their place by crowding a question that is asked."""
+        expected = {src for c in _golden() for src in c["expected_sources"]}
+        assert _corpus_files() - expected == set()
