@@ -12,6 +12,7 @@ class ParserStrategy(Enum):
     PDF = auto()
     DOCX = auto()
     PLAIN_TEXT = auto()   # .txt, .md, .py, .html, .json, .csv ....
+    IMAGE = auto()        # photos, screenshots, scans — read with OCR
     UNSUPPORTED = auto()
 
 
@@ -54,7 +55,31 @@ EXTENSION_MAP: dict[str, ParserStrategy] = {
     ".json": ParserStrategy.PLAIN_TEXT,
     ".html": ParserStrategy.PLAIN_TEXT,
     ".xml":  ParserStrategy.PLAIN_TEXT,
+
+    # Images (OCR). GIF is left out: it's almost always an animation or a
+    # small web graphic, and rarely holds text worth indexing.
+    ".png":  ParserStrategy.IMAGE,
+    ".jpg":  ParserStrategy.IMAGE,
+    ".jpeg": ParserStrategy.IMAGE,
+    ".tif":  ParserStrategy.IMAGE,
+    ".tiff": ParserStrategy.IMAGE,
+    ".bmp":  ParserStrategy.IMAGE,
+    ".webp": ParserStrategy.IMAGE,
 }
+
+
+def _images_enabled() -> bool:
+    """
+    Images count as supported only while OCR can actually read them.
+
+    Without this gate an install lacking the OCR engine (or with `ocr.images`
+    switched off) would still walk, hash and record every image in the profile
+    as "no text" — work that produces nothing searchable.
+    """
+    # Imported lazily: ingestion sits above utils, and this is the one place
+    # file typing depends on runtime configuration.
+    from ingestion import ocr
+    return ocr.get_settings().images and ocr.is_available()
 
 
 def get_parser_strategy(file_path: str | Path) -> ParserStrategy:
@@ -73,13 +98,8 @@ def get_parser_strategy(file_path: str | Path) -> ParserStrategy:
         >>> get_parser_strategy("src/main.py")
         <ParserStrategy.PLAIN_TEXT: 3>
     """
-    
-    path=Path(file_path)
-    ext= path.suffix.lower()
-    if ext in EXTENSION_MAP:
-        return EXTENSION_MAP[ext]
-    else:
-        return ParserStrategy.UNSUPPORTED
+    ext = Path(file_path).suffix.lower()
+    return EXTENSION_MAP.get(ext, ParserStrategy.UNSUPPORTED)
 
 
 def is_supported(file_path: str | Path) -> bool:
@@ -89,28 +109,16 @@ def is_supported(file_path: str | Path) -> bool:
     Example:
         >>> is_supported("report.pdf")
         True
-        >>> is_supported("photo.png")
+        >>> is_supported("archive.zip")
         False
     """
-    
-    strategy=get_parser_strategy(file_path)
-    if strategy == ParserStrategy.UNSUPPORTED:
-        return False
-    else:
-        return True
+    strategy = get_parser_strategy(file_path)
+    if strategy == ParserStrategy.IMAGE:
+        return _images_enabled()
+    return strategy != ParserStrategy.UNSUPPORTED
 
 
 def supported_extensions() -> list[str]:
-    """Return a sorted list of all supported file extensions."""
-    
-    result=[]
-    for ext in EXTENSION_MAP:
-        strategy=EXTENSION_MAP[ext]
-        if strategy != ParserStrategy.UNSUPPORTED:
-            result.append(ext)
-    
-    return sorted(result)
-
-
-# Export as a constant for easy importing
-SUPPORTED_EXTENSIONS = set(supported_extensions())
+    """Return a sorted list of every extension Memex will currently index."""
+    # A bare ".png" parses as a dotfile with no suffix, so give it a stem.
+    return sorted(ext for ext in EXTENSION_MAP if is_supported(f"file{ext}"))

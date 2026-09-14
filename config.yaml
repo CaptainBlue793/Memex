@@ -106,6 +106,22 @@ chunking:
     - ""
 
 
+# ── OCR (images + scanned PDFs) ────────────
+# Reads text out of screenshots, photos of notes, and scanned PDFs with
+# RapidOCR (PaddleOCR models on ONNX Runtime — local, CPU, no system install).
+ocr:
+  enabled: true
+  images: true              # index .png .jpg .jpeg .tif .tiff .bmp .webp
+  scanned_pdfs: true        # OCR PDF pages that have no text layer
+  min_image_side: 256       # px — smaller images are icons/thumbnails; skipped unread
+  max_image_side: 3000      # px — larger images are downscaled first (saves memory, same text)
+  min_image_chars: 12       # an image yielding less text than this is treated as having none
+  min_page_chars: 40        # a PDF averaging fewer extractable chars per page counts as scanned
+  render_dpi: 200           # scan resolution for PDF pages (higher = sharper, slower)
+  max_pdf_pages: 200        # cap per document (and per multi-page TIFF)
+  min_confidence: 0.5       # drop recognised text the model is unsure of
+
+
 # ── Embedding ──────────────────────────────
 embedding:
   model: "BAAI/bge-m3"                 # from .env EMBED_MODEL if set — top-tier retrieval (1024-dim)

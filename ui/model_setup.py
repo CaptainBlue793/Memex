@@ -4,8 +4,10 @@
 #  First-run model selection page.
 # ─────────────────────────────────────────
 
-import streamlit as st
+import os
 from pathlib import Path
+
+import streamlit as st
 
 from ui.components import BRAIN_IMG
 from utils.model_manager import OllamaManager, EmbeddingManager, validate_models_config
@@ -215,7 +217,6 @@ def _render_embed_picker(embed_mgr: EmbeddingManager) -> None:
 
 def save_model_config(llm_model: str, embed_model: str) -> None:
     """Persist selected models to .env only — never touches config.yaml."""
-    import os
     os.environ["OLLAMA_MODEL"] = llm_model
     os.environ["EMBED_MODEL"]  = embed_model
 
@@ -250,7 +251,30 @@ def check_models_configured() -> bool:
     )
 
 
+def configured_models() -> tuple[str, str]:
+    """
+    The (LLM, embedding) models named by .env, else config.yaml — the same
+    resolution order the Embedder and Summarizer use.
+    """
+    import yaml
+    config_path = Path(__file__).resolve().parents[1] / "config.yaml"
+    cfg = yaml.safe_load(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    llm   = os.getenv("OLLAMA_MODEL") or cfg.get("llm", {}).get("model") or "qwen3:14b"
+    embed = os.getenv("EMBED_MODEL") or cfg.get("embedding", {}).get("model") or "BAAI/bge-m3"
+    return llm, embed
+
+
 def get_selected_models() -> tuple[str, str]:
-    llm   = st.session_state.get("llm_model",       "qwen2.5:7b")
-    embed = st.session_state.get("embedding_model",  "all-MiniLM-L6-v2")
+    """
+    The models chosen this session, falling back to the configured ones.
+
+    The fallback must never be a hard-coded model. The existing index was built
+    by the configured embedder, and loading one with a different vector size
+    makes startup reset the vector store — a session that reached this point
+    without choosing (one that bypassed setup) once wiped a 43k-chunk index by
+    silently falling back to all-MiniLM-L6-v2.
+    """
+    configured_llm, configured_embed = configured_models()
+    llm   = st.session_state.get("llm_model", configured_llm)
+    embed = st.session_state.get("embedding_model", configured_embed)
     return llm, embed

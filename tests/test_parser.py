@@ -40,8 +40,8 @@ def tmp_py(tmp_path):
 @pytest.fixture
 def tmp_unsupported(tmp_path):
     """Create a file with an unsupported extension."""
-    f = tmp_path / "image.png"
-    f.write_bytes(b"\x89PNG\r\n\x1a\n")
+    f = tmp_path / "archive.zip"
+    f.write_bytes(b"PK\x03\x04")
     return f
 
 
@@ -100,6 +100,53 @@ class TestPDFParser:
             f.write_bytes(b"%PDF-bad")
             text = parse_file(f)
         assert text == ""
+
+    def test_text_layer_pdf_is_not_ocrd(self, tmp_path):
+        """A PDF with plenty of real text must never pay for OCR."""
+        f = tmp_path / "typed.pdf"
+        _make_pdf(f, pages=1)
+        with patch("ingestion.parser.extract_text", return_value="word " * 200), \
+             patch("ingestion.parser.ocr.ocr_image") as ocr_image:
+            text = parse_file(f)
+        ocr_image.assert_not_called()
+        assert text.startswith("word")
+
+    def test_scanned_pdf_falls_back_to_ocr_per_page(self, tmp_path):
+        f = tmp_path / "scan.pdf"
+        _make_pdf(f, pages=2)
+        with patch("ingestion.parser.extract_text", return_value=""), \
+             patch("ingestion.parser.ocr.is_available", return_value=True), \
+             patch("ingestion.parser.ocr.ocr_image", side_effect=["page one", "page two"]) as ocr_image:
+            text = parse_file(f)
+        assert ocr_image.call_count == 2
+        assert text == "page one\n\npage two"
+
+    def test_scanned_pdf_keeps_miner_text_when_ocr_unavailable(self, tmp_path):
+        f = tmp_path / "scan.pdf"
+        _make_pdf(f, pages=1)
+        with patch("ingestion.parser.extract_text", return_value="tiny"), \
+             patch("ingestion.parser.ocr.is_available", return_value=False):
+            assert parse_file(f) == "tiny"
+
+
+def _make_pdf(path: Path, pages: int) -> None:
+    """A real, image-only PDF (no text layer) — what a scanner produces."""
+    from PIL import Image
+    frames = [Image.new("RGB", (400, 500), "white") for _ in range(pages)]
+    frames[0].save(path, save_all=True, append_images=frames[1:])
+
+
+# ── Image tests ────────────────────────────
+
+class TestImageParser:
+
+    def test_image_routes_to_ocr(self, tmp_path):
+        f = tmp_path / "whiteboard.png"
+        f.write_bytes(b"\x89PNG\r\n\x1a\n")
+        with patch("ingestion.parser.ocr.ocr_image_file", return_value="Sprint goals") as ocr_file:
+            text = parse_file(f)
+        ocr_file.assert_called_once_with(f)
+        assert text == "Sprint goals"
 
 
 # ── DOCX tests ─────────────────────────────

@@ -68,7 +68,7 @@ class TestShouldTrackPath:
         assert should_track_path("C:/Users/testuser/notes/ideas.md", GLOBS, DIR_NAMES)
 
     def test_rejects_unsupported_extension(self):
-        assert not should_track_path("C:/Users/testuser/photo.png", GLOBS, DIR_NAMES)
+        assert not should_track_path("C:/Users/testuser/backup.zip", GLOBS, DIR_NAMES)
 
     def test_rejects_excluded_directory_name(self):
         assert not should_track_path(

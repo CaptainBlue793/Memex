@@ -6,6 +6,7 @@
 # [User Query] → QueryAgent → ReRanker → Summarizer → [Final Answer]
 # ─────────────────────────────────────────
 
+import time
 from collections.abc import Hashable, Iterator
 from typing import TypedDict, cast
 
@@ -190,9 +191,12 @@ class MemexGraph:
         )
         self._chitchat_responder = ChitchatResponder()
 
-        # Populated by stream() so the UI can render sources after the tokens.
+        # Populated by stream() so the UI can render sources after the tokens
+        # and log the query for the Analytics page.
         self._last_chunks: list[RetrievedChunk] = []
         self._last_sources: list[str] = []
+        self._last_intent: str = QueryIntent.CONTENT.value
+        self._last_retrieval_s: float | None = None
 
         # Build graph
         self._graph = self._build_graph()
@@ -325,6 +329,16 @@ class MemexGraph:
         """Deduplicated source file names from the most recent stream() call."""
         return self._last_sources
 
+    @property
+    def last_intent(self) -> str:
+        """How the most recent stream() call was routed: content | meta | chitchat."""
+        return self._last_intent
+
+    @property
+    def last_retrieval_s(self) -> float | None:
+        """Seconds the last stream() spent retrieving + re-ranking (None if it didn't)."""
+        return self._last_retrieval_s
+
     def stream(
         self,
         query: str,
@@ -348,6 +362,7 @@ class MemexGraph:
         history = history or []
         self._last_chunks = []
         self._last_sources = []
+        self._last_retrieval_s = None
 
         query = query.strip()
         if not query:
@@ -355,6 +370,7 @@ class MemexGraph:
             return
 
         intent = classify_intent(query)
+        self._last_intent = intent.value
         log.info(f"MemexGraph.stream — intent={intent.value}")
 
         if intent == QueryIntent.META and self._meta_responder is not None:
@@ -375,6 +391,7 @@ class MemexGraph:
             if search_query != query:
                 log.info(f"Rewrote follow-up → '{search_query[:80]}'")
 
+        started = time.perf_counter()
         try:
             chunks = self._query_agent.retrieve(search_query, filters=filters)
             reranked = self._reranker.rerank(search_query, chunks) if chunks else []
@@ -382,6 +399,7 @@ class MemexGraph:
             log.error(f"stream retrieval failed: {e}")
             yield f"An error occurred while searching your files: {e}"
             return
+        self._last_retrieval_s = time.perf_counter() - started
 
         used = reranked or chunks
         self._last_chunks = used

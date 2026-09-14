@@ -4,10 +4,14 @@
 #  Routes files to the correct parser and returns clean extracted text.
 # ─────────────────────────────────────────
 
+import re
+from contextlib import closing
 from pathlib import Path
 
 import docx
+import pypdfium2 as pdfium
 
+from ingestion import ocr
 from utils.logger import get_logger
 from utils.file_types import ParserStrategy, get_parser_strategy
 from pdfminer.high_level import extract_text
@@ -19,17 +23,71 @@ log = get_logger(__name__)
 # ── PDF ────────────────────────────────────
 
 def _parse_pdf(path: Path) -> str:
-    """Extract text from a PDF using pdfminer.six."""
+    """
+    Extract text from a PDF, falling back to OCR for scanned pages.
+
+    pdfminer reads the text layer and keeps the best layout. A scanned PDF has
+    no text layer, so pdfminer returns next to nothing; when the document
+    averages fewer than `min_page_chars` per page it is treated as scanned and
+    re-read page by page.
+    """
     try:
-        text = extract_text(str(path))
-        if text is None:
-            return ""
-        else:
-            return text
-        
+        text = extract_text(str(path)) or ""
     except Exception as e:
         log.error(f"PDF parse failed for {path.name}: {e}")
-        return ""
+        text = ""
+
+    settings = ocr.get_settings()
+    if not (settings.scanned_pdfs and ocr.is_available()):
+        return text
+
+    try:
+        # pdfium documents hold a native file handle; close it deterministically.
+        with closing(pdfium.PdfDocument(str(path))) as pdf:
+            if len(text.strip()) >= settings.min_page_chars * len(pdf):
+                return text
+            log.info(f"Little or no text layer — OCR-ing {path.name} ({len(pdf)} pages)")
+            return _ocr_pdf_pages(pdf, path, settings)
+    except Exception as e:
+        log.error(f"PDF OCR failed for {path.name}: {e}")
+        return text
+
+
+def _ocr_pdf_pages(pdf: pdfium.PdfDocument, path: Path, settings: ocr.OCRSettings) -> str:
+    """
+    Read each page from its own text layer when it has one, OCR otherwise.
+
+    Deciding per page handles mixed documents — a typed report with scanned
+    signature pages appended — without OCR-ing pages that already have text.
+    """
+    page_count = len(pdf)
+    if page_count > settings.max_pdf_pages:
+        log.warning(
+            f"{path.name}: OCR limited to the first {settings.max_pdf_pages} "
+            f"of {page_count} pages"
+        )
+
+    pages = []
+    for i in range(min(page_count, settings.max_pdf_pages)):
+        page = pdf[i]
+        try:
+            layer = page.get_textpage().get_text_range()
+            if len(layer.strip()) >= settings.min_page_chars:
+                pages.append(layer)
+                continue
+            bitmap = page.render(scale=settings.render_dpi / 72)
+            pages.append(ocr.ocr_image(bitmap.to_pil()))
+        finally:
+            page.close()
+
+    return "\n\n".join(p.strip() for p in pages if p.strip())
+
+
+# ── Image (OCR) ────────────────────────────
+
+def _parse_image(path: Path) -> str:
+    """Extract text from a photo, screenshot or scan with OCR."""
+    return ocr.ocr_image_file(path)
 
 
 # ── DOCX ───────────────────────────────────
@@ -117,12 +175,13 @@ def parse_file(file_path: str | Path) -> str:
         text = _parse_docx(path)
     elif strategy == ParserStrategy.PLAIN_TEXT:
         text = _parse_plain_text(path)
+    elif strategy == ParserStrategy.IMAGE:
+        text = _parse_image(path)
     else:
         log.warning(f"Unsupported file type skipped: {path.name}")
         return ""
 
     # Normalise whitespace — collapse 3+ blank lines into 2
-    import re
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
 
     char_count = len(text)

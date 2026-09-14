@@ -70,3 +70,22 @@ CREATE TABLE IF NOT EXISTS index_runs (
     trigger         TEXT    NOT NULL DEFAULT 'startup', -- startup | watcher | manual
     status          TEXT    NOT NULL DEFAULT 'running'  -- running | completed | failed
 );
+
+
+-- One row per question answered in the UI. Feeds the Analytics page.
+-- Holds timings and scores only — never the question or answer text, so the
+-- log reveals how Memex performs, not what the user asked it.
+CREATE TABLE IF NOT EXISTS query_log (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    asked_at        TEXT    NOT NULL,           -- ISO-8601 UTC timestamp
+    intent          TEXT    NOT NULL,           -- content | meta | chitchat
+    latency_s       REAL    NOT NULL,           -- question → last token
+    first_token_s   REAL,                       -- question → first token (NULL if nothing streamed)
+    retrieval_s     REAL,                       -- retrieve + re-rank (NULL for meta/chitchat)
+    chunks_used     INTEGER NOT NULL DEFAULT 0,
+    top_score       REAL,                       -- best re-rank score, 0–1 (NULL if nothing retrieved)
+    filtered        INTEGER NOT NULL DEFAULT 0, -- 1 if sidebar filters narrowed retrieval
+    model           TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_query_log_asked_at ON query_log (asked_at);

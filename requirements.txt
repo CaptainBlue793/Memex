@@ -13,8 +13,19 @@ watchdog==4.0.1                # filesystem event watcher (cross-platform)
 pdfminer.six==20251230         # PDF text extraction (no binary deps)
 python-docx==1.1.2             # .docx / Word file parsing
 charset-normalizer==3.4.7      # encoding detection for plain-text files
-Pillow==12.2.0                 # image file handling (future: OCR pipeline)
+Pillow==12.2.0                 # image loading for OCR
 python-magic==0.4.27           # MIME-type detection by file content
+
+
+# ── OCR ────────────────────────────────────
+# Into an EXISTING environment on numpy 1.x, pip may try to upgrade numpy and
+# swap opencv versions under chromadb/torch. If `pip install --dry-run` shows
+# that, install rapidocr_onnxruntime with --no-deps, then pyclipper and shapely
+# (it uses the onnxruntime and opencv-python already present).
+rapidocr_onnxruntime==1.4.4    # PaddleOCR detection + recognition on ONNX Runtime
+pyclipper==1.4.0
+shapely==2.1.2
+pypdfium2==5.7.0               # renders scanned PDF pages to images for OCR
 
 
 # ── Chunking ───────────────────────────────
@@ -61,6 +72,8 @@ anthropic==0.94.0              # Claude API — only used when LLM_PROVIDER=clau
 
 # ── Interface ──────────────────────────────
 streamlit==1.36.0              # chat UI and dashboard
+altair==5.5.0                  # Analytics page charts
+pandas==2.3.3
 
 
 # ── Utilities ──────────────────────────────

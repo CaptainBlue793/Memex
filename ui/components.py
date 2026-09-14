@@ -226,7 +226,7 @@ def render_source_chips(sources: list[str]) -> None:
 
 # ── Source chunk expander ──────────────────
 
-def _chunk_score(chunk: RetrievedChunk) -> float:
+def chunk_relevance(chunk: RetrievedChunk) -> float:
     """Return a 0–1 relevance score for a chunk.
 
     Prefer the cross-encoder rerank score; bge-reranker already outputs a 0–1
@@ -246,7 +246,7 @@ def render_source_chunks(chunks: list[RetrievedChunk]) -> None:
 
     rows = []
     for i, chunk in enumerate(chunks, start=1):
-        pct = round(_chunk_score(chunk) * 100)
+        pct = round(chunk_relevance(chunk) * 100)
         name = chunk.file_name
         # Snippet shown on hover (title attr) so the list stays compact but the
         # passage text isn't lost. Escape quotes/angle-brackets for the attribute.
@@ -440,6 +440,13 @@ def _ext_icon(filename: str) -> str:
         ".js":   "js",
         ".ts":   "ts",
         ".html": "html",
+        ".png":  "img",
+        ".jpg":  "img",
+        ".jpeg": "img",
+        ".tif":  "img",
+        ".tiff": "img",
+        ".bmp":  "img",
+        ".webp": "img",
     }.get(ext, "file")
 
 

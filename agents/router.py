@@ -13,9 +13,7 @@
 # ─────────────────────────────────────────
 
 import re
-from collections import Counter
 from enum import Enum
-from pathlib import Path
 
 from agents.summarizer import SummarizerResponse
 from storage.manifest import Manifest
@@ -121,7 +119,6 @@ class MetaResponder:
 
     def answer(self, query: str) -> SummarizerResponse:
         stats = self.manifest.stats()
-        paths = self.manifest.all_indexed_paths()
 
         total_files = stats.get("total_files", 0)
         total_chunks = stats.get("total_chunks", 0)
@@ -138,10 +135,9 @@ class MetaResponder:
                 sources=[],
             )
 
-        # Breakdown by file type (derived from paths — no extra DB call).
-        ext_counts = Counter(Path(p).suffix.lower() or "(no ext)" for p in paths)
+        # Breakdown by file type — searchable files only, matching total_files.
         top_exts = ", ".join(
-            f"{ext} ({n})" for ext, n in ext_counts.most_common(6)
+            f"{ext} ({n})" for ext, n in self.manifest.distinct_extensions()[:6]
         )
 
         lines = [

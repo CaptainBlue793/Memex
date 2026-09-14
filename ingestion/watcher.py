@@ -202,7 +202,8 @@ def index_file(
         force:        If True, re-index even if the file hash hasn't changed.
 
     Returns:
-        Status string: 'indexed' | 'skipped' | 'failed' | 'unsupported'
+        Status string: 'indexed' | 'empty' | 'skipped' | 'failed' | 'unsupported'
+        ('empty' = read successfully but held no text, e.g. a photo with no words)
     """
     path = Path(file_path)
 
@@ -227,15 +228,13 @@ def index_file(
     try:
         # 4. Parse text from the file
         text = parse_file(path)
-        if not text.strip():
-            log.warning(f"No text extracted — skipping: {path.name}")
-            return "failed"
+        chunks = chunker.split(text, file_path=path) if text.strip() else []
 
-        # 5. Split text into chunks
-        chunks = chunker.split(text, file_path=path)
+        # 5. No text → remember that, so the file isn't re-read next startup.
         if not chunks:
-            log.warning(f"No chunks produced — skipping: {path.name}")
-            return "failed"
+            _record_without_text(path, file_hash, manifest, vector_store)
+            log.debug(f"No text extracted: {path.name}")
+            return "empty"
 
         # 6. Embed chunks into vectors
         embeddings = embedder.embed_chunks(chunks)
@@ -300,6 +299,37 @@ def index_file(
         return "failed"
 
 
+def _record_without_text(
+    path: Path,
+    file_hash: str,
+    manifest: Manifest,
+    vector_store: VectorStore,
+) -> None:
+    """
+    Record a file that yielded no text as indexed with zero chunks.
+
+    Unrecorded, it would look new on every startup and be parsed again — cheap
+    for an empty .txt, but with OCR it means re-reading every wordless photo in
+    the profile each launch. The stored hash makes it 'skipped' until the file
+    changes. If it previously had text (a note that was emptied), its old
+    vectors and keyword rows are dropped so stale content stops matching.
+
+    "No text" also covers a parser that failed quietly; "Re-index files" in the
+    sidebar forces those to be read again.
+    """
+    old_ids = manifest.get_chroma_ids(path)
+    file_id = manifest.upsert_file(
+        file_path=path,
+        file_hash=file_hash,
+        file_size_bytes=path.stat().st_size,
+        extension=path.suffix.lower(),
+        chunk_count=0,
+    )
+    manifest.upsert_chunks(file_id=file_id, chroma_ids=[], char_counts=[], texts=[])
+    if old_ids:
+        vector_store.delete(old_ids)
+
+
 def remove_file(
     file_path: str | Path,
     manifest: Manifest,
@@ -352,12 +382,12 @@ def run_full_index(
                be skipped and left with no vectors.
 
     Returns:
-        Dict with counts: scanned, indexed, skipped, failed.
+        Dict with counts: scanned, indexed, empty, skipped, failed.
     """
     cfg = _load_config()
     watch_dirs = _watch_dirs(cfg)
 
-    counters = {"scanned": 0, "indexed": 0, "skipped": 0, "failed": 0}
+    counters = {"scanned": 0, "indexed": 0, "empty": 0, "skipped": 0, "failed": 0}
     run_id = manifest.start_run(trigger="startup")
 
     # Load exclusion rules (file globs + directory names pruned during the walk)
@@ -410,19 +440,22 @@ def run_full_index(
         remove_file(stale_path, manifest, vector_store)
         log.info(f"Pruned stale entry: {Path(stale_path).name}")
 
+    # The run table has no "empty" column; a file with no text produced nothing
+    # to search, so it's recorded alongside the skips rather than as a failure.
     manifest.complete_run(
         run_id=run_id,
         files_scanned=counters["scanned"],
         files_indexed=counters["indexed"],
-        files_skipped=counters["skipped"],
+        files_skipped=counters["skipped"] + counters["empty"],
         files_failed=counters["failed"],
         status="completed",
     )
-    
+
     log.info(
         f"Full index complete — "
         f"scanned={counters['scanned']} "
         f"indexed={counters['indexed']} "
+        f"empty={counters['empty']} "
         f"skipped={counters['skipped']} "
         f"failed={counters['failed']}"
     )

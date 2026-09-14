@@ -29,6 +29,8 @@
 #  .streamlit/config.toml so the native widgets match; change both together.
 # ─────────────────────────────────────────
 
+import re
+
 MEMEX_CSS = """
 <style>
 /* ── Bundled webfonts ─────────────────────
@@ -124,6 +126,17 @@ MEMEX_CSS = """
        contrast and ramps toward the background. */
     --accent-title:  linear-gradient(100deg, var(--accent-1) 0%,
                                      var(--accent-3) 50%, var(--accent-4) 100%);
+
+    /* ── Chart series ── read by ui/analytics.py via css_token(), since Altair
+       takes colours as values rather than CSS variables. --accent-3 is too
+       light to be a data mark on black (OKLCH L 0.77, above the 0.48–0.67
+       band marks need), so series 1 steps down to --accent-4's value. Series
+       2 is violet: clear of turquoise for every colour-vision type and of the
+       green/amber/red status hues. Validated as a pair against --bg and
+       --card (worst CVD ΔE 12.7, normal-vision ΔE 20.3, both ≥ 3:1). A chart
+       never needs a third series; if one does, re-run the validator. */
+    --series-1:      #14a294;
+    --series-2:      #9085e9;
 }
 
 /* Gradient TEXT technique, used only by the title/header rules below:
@@ -510,6 +523,50 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     font-variant-numeric: tabular-nums;
 }
 
+/* ── Analytics page ────────────────────────
+   Values wear heading ink, not the accent: on a page of charts, colour is
+   reserved for the data marks so a number never impersonates a series. */
+.memex-stat-grid {
+    display: grid; gap: 10px; margin-bottom: 0.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+.memex-stat {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 0.9rem 1.05rem;
+    box-shadow: var(--shadow-sm);
+}
+.memex-stat-label {
+    font-size: 0.66rem; color: var(--text-muted); text-transform: uppercase;
+    letter-spacing: 0.08em; font-weight: 600; margin-bottom: 0.35rem;
+}
+.memex-stat-value {
+    font-size: 1.75rem; font-weight: 700; line-height: 1.05;
+    color: var(--heading); letter-spacing: -0.02em;
+}
+.memex-stat-sub { font-size: 0.76rem; color: var(--text-muted); margin-top: 0.35rem; }
+/* Page section heading — the sidebar's tick label, at page scale. Flat: it's
+   a sub-heading, and the gradient belongs to the page title alone. */
+.memex-page-section {
+    font-size: 1.02rem; font-weight: 700; color: var(--heading);
+    margin: 2.2rem 0 0.2rem; padding-left: 12px; position: relative;
+}
+.memex-page-section::before {
+    content: ""; position: absolute; left: 0; top: 50%;
+    transform: translateY(-50%);
+    width: 3px; height: 14px; border-radius: 2px;
+    background: var(--accent-3);
+}
+.memex-page-note { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.8rem; }
+.memex-chart-title {
+    font-size: 0.82rem; font-weight: 600; color: var(--text-dim);
+    margin: 0.4rem 0 0.1rem;
+}
+.memex-chart-empty {
+    border: 1px dashed var(--border-strong); border-radius: var(--radius);
+    color: var(--text-muted); font-size: 0.85rem; text-align: center;
+    padding: 2.4rem 1rem; margin: 0.5rem 0 1rem;
+}
+
 /* ── Model setup page ──────────────────────*/
 .memex-setup-hero { text-align: center; padding: 2.5rem 1rem 1.75rem; }
 .memex-setup-mark { font-size: 4.5rem; line-height: 1; margin-bottom: 0.8rem; }
@@ -666,6 +723,23 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
 ::-webkit-scrollbar-thumb:hover { background: var(--accent-soft); }
 </style>
 """
+
+
+_ROOT_BLOCK = re.search(r":root\s*\{(.*?)\n\}", MEMEX_CSS, re.DOTALL)
+
+
+def css_token(name: str) -> str:
+    """
+    The value of a `--name` token from the :root block above.
+
+    For code that needs a colour as a plain value (Altair chart specs), so the
+    :root block stays the only place a colour is written down.
+    """
+    assert _ROOT_BLOCK is not None, "styles.py: :root block not found"
+    match = re.search(rf"--{re.escape(name)}:\s*([^;]+);", _ROOT_BLOCK.group(1))
+    if match is None:
+        raise KeyError(f"No --{name} token in styles.py :root")
+    return match.group(1).strip()
 
 
 def inject_css():

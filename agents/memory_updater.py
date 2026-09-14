@@ -137,10 +137,10 @@ class MemoryUpdater:
             force: If True, skip hash comparison and re-index everything.
 
         Returns:
-            Dict with counts: indexed, skipped, failed.
+            Dict with counts: indexed, empty, skipped, failed.
         """
         all_paths = self.manifest.all_indexed_paths()
-        counters = {"indexed": 0, "skipped": 0, "failed": 0}
+        counters = {"indexed": 0, "empty": 0, "skipped": 0, "failed": 0}
 
         log.info(
             f"MemoryUpdater — full re-index of {len(all_paths)} files "
@@ -168,6 +168,7 @@ class MemoryUpdater:
         log.info(
             f"MemoryUpdater — re-index complete: "
             f"indexed={counters['indexed']} "
+            f"empty={counters['empty']} "
             f"skipped={counters['skipped']} "
             f"failed={counters['failed']}"
         )

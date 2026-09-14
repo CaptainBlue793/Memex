@@ -358,9 +358,18 @@ class Manifest:
     # ── Stats ──────────────────────────────
 
     def stats(self) -> dict:
-        """Return summary statistics for the Streamlit status panel."""
+        """
+        Return summary statistics for the Streamlit status panel.
+
+        `total_files` counts searchable files only. Files that yielded no text
+        (a photo with no words in it) are kept in the table so they aren't
+        re-read every startup, but reporting them as "indexed" would overstate
+        what can actually be asked about.
+        """
         with self._conn() as conn:
-            total_files = conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+            total_files = conn.execute(
+                "SELECT COUNT(*) FROM files WHERE chunk_count > 0"
+            ).fetchone()[0]
             total_chunks = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
             last_run = conn.execute(
                 """
@@ -401,7 +410,7 @@ class Manifest:
                 """
                 SELECT extension, COUNT(*) AS n
                 FROM files
-                WHERE extension <> ''
+                WHERE extension <> '' AND chunk_count > 0
                 GROUP BY extension
                 ORDER BY n DESC, extension ASC
                 """
@@ -419,13 +428,105 @@ class Manifest:
 
         Returns at most `limit` folders, largest first.
         """
-        counts: Counter[str] = Counter()
         with self._conn() as conn:
-            rows = conn.execute("SELECT file_path FROM files").fetchall()
-        for row in rows:
-            counts[str(PurePath(row["file_path"]).parent)] += 1
+            rows = conn.execute(
+                "SELECT file_path FROM files WHERE chunk_count > 0"
+            ).fetchall()
+        counts = Counter(str(PurePath(row["file_path"]).parent) for row in rows)
 
         # Counter.most_common breaks ties by insertion order; sort explicitly so
         # equal-sized folders come back in a stable alphabetical order.
         ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
         return ranked[:limit]
+
+    # ── Analytics ──────────────────────────
+
+    def log_query(
+        self,
+        intent: str,
+        latency_s: float,
+        first_token_s: float | None = None,
+        retrieval_s: float | None = None,
+        chunks_used: int = 0,
+        top_score: float | None = None,
+        filtered: bool = False,
+        model: str | None = None,
+    ) -> None:
+        """Record the timings and scores of one answered question (never its text)."""
+        with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO query_log
+                    (asked_at, intent, latency_s, first_token_s, retrieval_s,
+                     chunks_used, top_score, filtered, model)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    self._now(),
+                    intent,
+                    latency_s,
+                    first_token_s,
+                    retrieval_s,
+                    chunks_used,
+                    top_score,
+                    int(filtered),
+                    model,
+                ),
+            )
+
+    def query_log(self, limit: int = 1000) -> list[dict]:
+        """The most recent logged queries, oldest first (ready to plot)."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM query_log ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(row) for row in reversed(rows)]
+
+    def index_growth(self) -> list[dict]:
+        """
+        Searchable files and chunks added per day, by when each file was FIRST
+        indexed.
+
+        A reconstruction from the files table rather than a stored history: a
+        file deleted since has left no trace, and a re-indexed file contributes
+        its current chunk count on its original day. Good for the shape of the
+        curve; the headline totals come from stats().
+        """
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT substr(indexed_at, 1, 10) AS day,
+                       COUNT(*)                  AS files,
+                       SUM(chunk_count)          AS chunks
+                FROM files
+                WHERE chunk_count > 0
+                GROUP BY day
+                ORDER BY day
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def index_composition(self) -> list[dict]:
+        """Searchable files, chunks and bytes per extension, most chunks first."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT extension,
+                       COUNT(*)             AS files,
+                       SUM(chunk_count)     AS chunks,
+                       SUM(file_size_bytes) AS bytes
+                FROM files
+                WHERE chunk_count > 0
+                GROUP BY extension
+                ORDER BY chunks DESC, extension ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def index_runs(self, limit: int = 50) -> list[dict]:
+        """The most recent indexing runs, oldest first."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM index_runs ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(row) for row in reversed(rows)]

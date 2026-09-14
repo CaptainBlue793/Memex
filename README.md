@@ -10,10 +10,14 @@ A local-first RAG system that indexes your documents and answers questions from 
 with citations, and without sending a single byte to the cloud.
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 179 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 311 tests passing
 </sub>
 
 </div>
+
+<p align="center">
+  <img src="images/screenshot-chat.png" width="880" alt="Memex answering a question with inline citations and ranked sources">
+</p>
 
 ---
 
@@ -33,7 +37,7 @@ on a single GPU, then answers in seconds.
 
 ```mermaid
 flowchart LR
-    A[Your files<br/>md · pdf · docx · code] --> B[Watcher]
+    A[Your files<br/>md · pdf · docx · code · images] --> B[Watcher]
     B --> C[Parse → Chunk → Embed]
     C --> D[(ChromaDB<br/>1024-dim vectors)]
     C --> E[(SQLite<br/>manifest + FTS5)]
@@ -57,6 +61,14 @@ cloud-only OneDrive placeholders alone rather than silently forcing a download.
 **2 · Parse & chunk** — PDFs (`pdfminer.six`), Word docs (`python-docx`), and 22 plain-text
 and code formats, split into ~800-character overlapping chunks on natural boundaries.
 
+**OCR** reads what has no text layer: screenshots, photos of whiteboards, and scanned PDFs, via
+RapidOCR (PaddleOCR's models on ONNX Runtime — a pip install, no Tesseract binary). PDFs are
+judged page by page, so a typed report with scanned signature pages only OCRs the scans.
+Icons below 256 px are skipped unread, huge images are downscaled first, and an image yielding
+under 12 characters counts as having no text — so a wordless photo can't leak a stray
+"letter" into retrieval. A file with no text is still recorded, so it's read once rather than
+on every startup. On a 17,000-image profile that averages about 0.2 s per image.
+
 **3 · Embed** — each chunk becomes a 1024-dimensional vector via `BAAI/bge-m3`, running on
 the GPU, stored in ChromaDB. A SQLite manifest tracks file hashes so unchanged files are
 never re-embedded.
@@ -70,9 +82,27 @@ never re-embedded.
 | **Route** | Classify intent before retrieving at all | "hi" and "how many files do you have?" aren't retrieval questions. Sending them through RAG produces confused answers. |
 
 **5 · Answer** — a local LLM (`qwen3:14b` via Ollama) writes a grounded answer from those 8
-chunks and cites the source filenames. Answers stream token-by-token; the last ~6 turns are
-kept for context, and referential follow-ups ("what about *it*?") are rewritten into
-standalone queries before retrieval.
+chunks with inline numbered citations — `[2]` renders as a chip naming its source file.
+Answers stream token-by-token; the last ~6 turns are kept for context, and referential
+follow-ups ("what about *it*?") are rewritten into standalone queries before retrieval.
+Sidebar filters narrow retrieval by file type, folder, or modified date.
+
+## Analytics
+
+<p align="center">
+  <img src="images/screenshot-analytics.png" width="880" alt="Analytics page: index growth, chunks by file type, query latency and retrieval quality">
+</p>
+
+A second view in the sidebar charts how the system is doing:
+
+- **Index growth** — chunks over time, and which file types they come from.
+- **Query latency** — time to first token and to the finished answer, per question.
+- **Retrieval quality** — every saved `eval/run_eval.py` run (Hit@1, MRR) next to the
+  re-ranker's confidence in its best chunk for each live question. The first is the real
+  measure; the second is only a proxy, since live questions have no answer key — the page
+  says so. Eval runs over different golden sets are never joined into one trend line.
+
+The query log behind it stores timings and scores only — never the question or the answer.
 
 ## Why local
 
@@ -188,12 +218,12 @@ keeping out of version control:
 ## Project layout
 
 ```
-ingestion/    watcher · parser · chunker · embedder
+ingestion/    watcher · parser · ocr · chunker · embedder
 storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · schema.sql
 agents/       router · query_agent · reranker · summarizer · memory_updater · graph
-ui/           Streamlit app · model setup · components · styles
+ui/           Streamlit app · analytics · model setup · components · styles
 eval/         harness · golden set · corpus (23 docs) · CLI runner
-tests/        179 unit tests
+tests/        311 unit tests
 config.yaml   all configuration
 main.py       entry point (pre-flight checks → launches UI)
 ```
@@ -204,7 +234,7 @@ main.py       entry point (pre-flight checks → launches UI)
 pytest tests/ -q
 ```
 
-179 tests, ~110 seconds. Your real index is never touched — the vector store, manifest, and
+311 tests, ~2 minutes. Your real index is never touched — the vector store, manifest, and
 eval harness all run against temporary directories, and the watcher's event handlers are
 driven with synthetic events against fakes. The embedder tests load the real embedding
 model, so the first run needs it present in the HuggingFace cache (or a network connection
@@ -217,7 +247,9 @@ to fetch it).
   obvious naive design and it's unusable in practice.
 - **Dimension-change detection.** Switching embedding models changes vector width. Rather
   than fail confusingly at query time, `ensure_dimension()` detects the mismatch, wipes the
-  collection, and forces a full re-embed.
+  collection, and forces a full re-embed. Because that reset is destructive, a session that
+  hasn't chosen models resolves them from `.env`/`config.yaml` — never from a hard-coded
+  small default whose vector size would differ from the index's.
 - **Vectors deleted before manifest rows.** If the vector delete fails, the manifest row
   stays — leaving a recoverable inconsistency instead of an orphaned vector no record
   points to.
@@ -234,9 +266,9 @@ to fetch it).
 ## Roadmap
 
 - [x] Harder eval corpus — near-duplicate documents, ambiguous questions
-- [ ] Inline numbered citations with clickable source links
-- [ ] OCR ingestion for scanned PDFs and images
-- [ ] Analytics page — index growth, query latency, retrieval quality over time
+- [x] Inline numbered citations
+- [x] OCR ingestion for scanned PDFs and images
+- [x] Analytics page — index growth, query latency, retrieval quality over time
 - [x] UI filters by file type, folder, and date
 
 ## The name

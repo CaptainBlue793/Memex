@@ -16,13 +16,14 @@ import yaml
 
 from ui.model_setup import (
     render_model_setup,
-    check_models_configured,
     get_selected_models,
     save_model_config,
 )
 from ui.styles import inject_css
+from ui.analytics import render_analytics
 from ui.components import (
     BRAIN_IMG,
+    chunk_relevance,
     render_sidebar_header,
     render_index_status,
     render_user_message,
@@ -52,18 +53,6 @@ log = get_logger(__name__)
 def _load_ui_config() -> dict:
     p = Path(__file__).resolve().parents[1] / "config.yaml"
     return yaml.safe_load(p.read_text()).get("ui", {}) if p.exists() else {}
-
-
-def _load_full_config() -> dict:
-    p = Path(__file__).resolve().parents[1] / "config.yaml"
-    cfg: dict = yaml.safe_load(p.read_text()) if p.exists() else {}
-    if check_models_configured():
-        llm, embed = get_selected_models()
-        cfg.setdefault("llm", {})["model"] = llm
-        cfg.setdefault("embedding", {})["model"] = embed
-        os.environ["OLLAMA_MODEL"] = llm
-        os.environ["EMBED_MODEL"] = embed
-    return cfg
 
 
 ui_cfg = _load_ui_config()
@@ -139,11 +128,25 @@ def init_index(embed_model, _manifest, _vector_store, _chunker, _embedder):
 
 # ── Session state ────────────────────────────────────────────────────
 
+VIEWS = ("Chat", "Analytics")
+
+# Widget keys of the sidebar search filters.
+_FILTER_KEYS = ("filter_extensions", "filter_folders", "filter_modified")
+
+
 def _init_session():
     defaults = dict(messages=[], indexing_done=False, setup_complete=False, launch_index_requested=False, show_model_setup=False)
     for k, v in defaults.items():
         if k not in st.session_state:
             st.session_state[k] = v
+
+    # Streamlit discards a widget's state on any run where the widget isn't
+    # drawn, so a trip to Analytics (which hides the filters) would silently
+    # reset them. Re-assigning each value detaches it from the widget and keeps
+    # it across runs.
+    for key in _FILTER_KEYS:
+        if key in st.session_state:
+            st.session_state[key] = st.session_state[key]
 
 
 # ── Sidebar ──────────────────────────────────────────────────────────
@@ -155,8 +158,17 @@ def _render_sidebar(
     embedder: Embedder,
     resources: dict,
 ) -> RetrievalFilters:
-    """Draw the sidebar; returns the retrieval filters the user has selected."""
+    """
+    Draw the sidebar; returns the retrieval filters the user has selected.
+
+    The search filters only make sense beside the chat, so the Analytics view
+    leaves them out and gets back inactive filters.
+    """
     render_sidebar_header()
+
+    view = st.sidebar.radio(
+        "View", VIEWS, horizontal=True, key="view", label_visibility="collapsed",
+    )
 
     # Change models button at top
     if st.sidebar.button("⚙  Change models"):
@@ -196,7 +208,10 @@ def _render_sidebar(
         render_index_status(stats)
 
     # Retrieval filters — file count doubles as the facet cache key
-    filters = render_filters(manifest, stats.get("total_files", 0))
+    filters = (
+        render_filters(manifest, stats.get("total_files", 0))
+        if view == "Chat" else RetrievalFilters()
+    )
 
     # Actions
     st.sidebar.markdown(
@@ -260,7 +275,38 @@ def _chat_history(messages, max_turns: int = 6) -> list[dict[str, str]]:
     return turns
 
 
-def _render_chat(graph: MemexGraph, filters: RetrievalFilters, model: str):
+def _log_query(
+    manifest: Manifest,
+    graph: MemexGraph,
+    filters: RetrievalFilters,
+    model: str,
+    latency_s: float,
+    first_token_s: float | None,
+) -> None:
+    """Record one answered question for the Analytics page (timings, never text)."""
+    chunks = graph.last_chunks
+    try:
+        manifest.log_query(
+            intent=graph.last_intent,
+            latency_s=latency_s,
+            first_token_s=first_token_s,
+            retrieval_s=graph.last_retrieval_s,
+            chunks_used=len(chunks),
+            top_score=max((chunk_relevance(c) for c in chunks), default=None),
+            filtered=filters.active,
+            model=model,
+        )
+    except Exception as e:
+        # Analytics are a side channel; a failed write must never cost an answer.
+        log.warning(f"Could not log query for analytics: {e}")
+
+
+def _render_chat(
+    graph: MemexGraph,
+    manifest: Manifest,
+    filters: RetrievalFilters,
+    model: str,
+):
     max_hist    = ui_cfg.get("max_chat_history", 50)
     show_chunks = ui_cfg.get("show_source_chunks", True)
 
@@ -290,8 +336,17 @@ def _render_chat(graph: MemexGraph, filters: RetrievalFilters, model: str):
 
         # Stream the answer token-by-token, then show its sources.
         started = time.perf_counter()
+        first_token_s: float | None = None
+
+        def _timed_tokens():
+            nonlocal first_token_s
+            for token in graph.stream(query, history, filters):
+                if first_token_s is None and token:
+                    first_token_s = time.perf_counter() - started
+                yield token
+
         with st.chat_message("assistant"):
-            answer_text = st.write_stream(graph.stream(query, history, filters))
+            answer_text = st.write_stream(_timed_tokens())
             elapsed = time.perf_counter() - started
             sources = graph.last_sources
             chunks = graph.last_chunks
@@ -311,6 +366,7 @@ def _render_chat(graph: MemexGraph, filters: RetrievalFilters, model: str):
             model=model,
         )
         st.session_state.messages.append({"role": "assistant", "response": response})
+        _log_query(manifest, graph, filters, model, elapsed, first_token_s)
         st.rerun()
 
 
@@ -321,10 +377,8 @@ def main():
 
     # Show model setup if: first run, or user clicked "Change models"
     if not st.session_state.setup_complete or st.session_state.get("show_model_setup", False):
-        cfg         = _load_full_config()
-        default_llm = cfg.get("llm", {}).get("model", "qwen2.5:7b")
-        default_emb = cfg.get("embedding", {}).get("model", "all-MiniLM-L6-v2")
-
+        # Seed the session with the configured models (.env, else config.yaml).
+        default_llm, default_emb = get_selected_models()
         st.session_state.setdefault("llm_model",       default_llm)
         st.session_state.setdefault("embedding_model", default_emb)
 
@@ -381,6 +435,10 @@ def main():
 
     filters = _render_sidebar(manifest, vector_store, chunker, embedder, resources)
 
+    if st.session_state.get("view") == "Analytics":
+        render_analytics(manifest, vector_store)
+        return
+
     # Page header
     st.markdown(
         f"""
@@ -395,7 +453,7 @@ def main():
         unsafe_allow_html=True,
     )
 
-    _render_chat(graph, filters, llm_model)
+    _render_chat(graph, manifest, filters, llm_model)
 
 
 if __name__ == "__main__":
