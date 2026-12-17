@@ -140,7 +140,7 @@ vector_store:
 # ── Retrieval ──────────────────────────────
 retrieval:
   hybrid: true      # fuse dense (vector) + sparse (BM25 keyword) search — catches
-                    # exact names/codes/filenames that embeddings alone miss
+                    # exact names/codes that embeddings alone miss
   rrf_k: 60         # Reciprocal Rank Fusion constant (higher = flatter weighting)
 
 

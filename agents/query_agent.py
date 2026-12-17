@@ -4,7 +4,7 @@
 #  Retrieves the most relevant chunks for a query. Supports HYBRID retrieval:
 #  dense (BGE-M3 vectors via ChromaDB) + sparse (BM25 keyword via SQLite FTS5),
 #  fused with Reciprocal Rank Fusion. Dense semantics + keyword precision on
-#  exact identifiers (names, codes, filenames) that embeddings alone miss.
+#  exact identifiers (names, codes) that embeddings alone miss.
 # ─────────────────────────────────────────
 
 from collections import defaultdict

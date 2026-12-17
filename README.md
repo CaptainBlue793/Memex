@@ -10,7 +10,7 @@ A local-first RAG system that indexes your documents and answers questions from 
 with citations, and without sending a single byte to the cloud.
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 311 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 384 tests passing
 </sub>
 
 </div>
@@ -30,8 +30,9 @@ and full-text search only works if you remember the exact words you used.
 Memex removes that step. Ask *"what loss does CycleGAN use to keep translations faithful?"*
 and it answers from your own files, quoting which ones it used.
 
-On the machine it was built for, it indexes **3,050 files → 42,743 chunks in ~15 minutes**
-on a single GPU, then answers in seconds.
+On the machine it was built for (RTX 5070 Ti, 16 GB), it indexed **3,050 files → 42,743 chunks
+in ~15 minutes**, not counting images, which OCR reads at about 0.2 s each. Answers take
+**4–7 seconds** ([Performance](#performance)).
 
 ## How it works
 
@@ -42,15 +43,15 @@ flowchart LR
     C --> D[(ChromaDB<br/>1024-dim vectors)]
     C --> E[(SQLite<br/>manifest + FTS5)]
 
-    Q[Your question] --> R{Router}
-    R -->|greeting| CH[Direct reply]
+    Q[Your question] --> R{Is the whole message<br/>small talk, or about<br/>the index?}
+    R -->|small talk| CH[Instant reply]
     R -->|about the index| M[Index stats]
-    R -->|about your files| S[Retrieve]
+    R -->|anything else| S[Retrieve]
 
     D --> S
     E --> S
-    S --> RR[Re-rank<br/>cross-encoder]
-    RR --> SUM[Answer + citations]
+    S -->|top 50| RR[Re-rank<br/>cross-encoder]
+    RR -->|best 8| SUM[Local LLM<br/>answer + citations]
 ```
 
 **1 · Watch** — a background watcher walks your folders and reacts to changes as they happen.
@@ -77,9 +78,13 @@ never re-embedded.
 
 | Stage | What it does | Why |
 |---|---|---|
-| **Hybrid search** | Dense vectors *and* BM25 keyword search (SQLite FTS5), fused with Reciprocal Rank Fusion | Embeddings miss exact identifiers — error codes, filenames, function names. Keyword search catches them. |
+| **Hybrid search** | Dense vectors *and* BM25 keyword search (SQLite FTS5), fused with Reciprocal Rank Fusion | Embeddings miss exact identifiers — error codes, function names. Keyword search catches them. |
 | **Re-rank** | `BAAI/bge-reranker-v2-m3` cross-encoder re-scores the top 50 → top 8 | Bi-encoders trade accuracy for speed. A cross-encoder reads query and chunk *together*, so it's far more precise — affordable on 50 candidates. |
-| **Route** | Classify intent before retrieving at all | "hi" and "how many files do you have?" aren't retrieval questions. Sending them through RAG produces confused answers. |
+| **Route** | Runs first: decides whether to retrieve at all | "hi" and "how many files do you have?" aren't retrieval questions. Sending them through RAG produces confused answers. |
+
+The router only gives a canned reply when the **whole** message is small talk or about the index.
+Anything left over goes to retrieval, so "great, thanks" is thanks but "great expectations
+summary" is a search. A needless search costs seconds; a wrong canned reply loses the question.
 
 **5 · Answer** — a local LLM (`qwen3:14b` via Ollama) writes a grounded answer from those 8
 chunks with inline numbered citations — `[2]` renders as a chip naming its source file.
@@ -87,11 +92,82 @@ Answers stream token-by-token; the last ~6 turns are kept for context, and refer
 follow-ups ("what about *it*?") are rewritten into standalone queries before retrieval.
 Sidebar filters narrow retrieval by file type, folder, or modified date.
 
+### What happens when you ask
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant UI as Streamlit UI
+    participant R as Router
+    participant S as Search (ChromaDB + FTS5)
+    participant X as Re-ranker
+    participant L as Local LLM (Ollama)
+
+    You->>UI: "What about its licence?"
+    UI->>R: Classify
+    R-->>UI: Content question
+    opt Short or refers back ("it", "that")
+        UI->>L: Reword as a standalone query (no thinking)
+        L-->>UI: "What licence does Qdrant use?"
+    end
+    UI->>S: Meaning + keyword search
+    S->>X: Top 50 passages
+    X->>L: Best 8 passages + recent chat
+    Note over L: Thinks silently first
+    L-->>You: Answer streams in, with citations
+    UI->>UI: Log timings and scores, never the text
+```
+
+### What happens when you open it
+
+```mermaid
+flowchart TD
+    O[Open or refresh Memex] --> A{Models chosen before,<br/>and ready to use?}
+    A -->|no| SET[Setup<br/>starts on the models in use]
+    A -->|yes| B{Index launched<br/>before?}
+    B -->|no| RDY[Ready to index<br/>waits for your click]
+    B -->|yes| UPD[Catch up on changed files]
+    SET -->|Launch Index| UPD
+    RDY -->|Launch Index| UPD
+    UPD --> CHAT[Chat, with the watcher running]
+    CHAT -->|Change models| SET
+```
+
+## Performance
+
+Measured in December 2026 on an RTX 5070 Ti (16 GB) with `qwen3:14b`: eight questions asked in
+the app, which had this repository indexed (82 files, 733 chunks). A larger index adds search
+time, not thinking or writing time.
+
+| Step | Median | Range |
+|---|---|---|
+| Search and re-rank | 0.3 s | 0.2–0.6 s |
+| First word appears | 4.1 s | 3.2–4.7 s |
+| **Finished answer** | **6.0 s** | 4.2–6.8 s |
+
+Most of the wait before the first word is the model thinking. The first question after a pause
+takes a few seconds longer, while Ollama loads the model.
+
+Everything runs on one GPU, so **fitting in its memory is what keeps answers fast**. If any part
+spills over, it slows down sharply:
+
+| | Doesn't fit | Fits (now) | How |
+|---|---|---|---|
+| LLM memory | 16.4 GB | 11.2 GB | `llm.num_ctx: 12288` |
+| LLM writing speed | 10 tokens/s | 78 tokens/s | same |
+| Search models' peak memory | 6.1 GB | 3.1 GB | half precision |
+| Re-ranking 50 passages, LLM already loaded | over 60 s | 0.2–0.3 s | same |
+| Finished answer (four sample questions) | 38–76 s | 5–9 s | `llm.num_ctx: 12288` |
+
+With a smaller GPU, pick a smaller `llm.model` or lower `num_ctx`.
+
 ## Analytics
 
 <p align="center">
   <img src="images/screenshot-analytics.png" width="880" alt="Analytics page: index growth, chunks by file type, query latency and retrieval quality">
 </p>
+
+<p align="center"><sub>A one-day-old index of this repository, so the growth chart has no line to draw yet.</sub></p>
 
 A second view in the sidebar charts how the system is doing:
 
@@ -108,6 +184,11 @@ The query log behind it stores timings and scores only — never the question or
 
 Everything — embedding, retrieval, re-ranking, generation — runs on your machine. No API
 keys, no per-query cost, no third party reading your private documents.
+
+**Only this computer can open it.** The UI has no login, so it only accepts connections from the
+machine it runs on (`server.address` in `.streamlit/config.toml`). `main.py` and `memex.bat` take
+care of that; if you run `streamlit run` yourself, do it from the project folder so the setting is
+picked up. Ollama has its own network setting, separate from Memex's, worth checking too.
 
 There *is* an optional `LLM_PROVIDER=claude` switch that sends the final generation step
 (and therefore the retrieved chunks) to the Anthropic API for higher answer quality.
@@ -151,7 +232,9 @@ attributed instead of merely observed:
 | `distractor` | a document sharing a keyword in another sense (attention in psychology) |
 
 On the full pipeline that scores **Hit@1 97.6% · Hit@3 100% · MRR 0.988 · Recall@5 100%**,
-with **100% keyword coverage** and **100% expected-source citation** on the generated answers.
+with **100% keyword coverage** and **100% expected-source citation** on the generated answers
+(`llm.think: true`, the default; `false` answers a little faster but drops to 95.2%, including one
+plainly wrong answer).
 Those last two say the LLM stays grounded in what retrieval handed it; the retrieval numbers
 are the ones that move when you change the pipeline:
 
@@ -200,7 +283,8 @@ streamlit run ui/app.py   # or skip the checks
 ```
 
 Open <http://localhost:8501>, pick your models, and click **Launch Index**. The first index
-takes a while; after that it's incremental and the watcher keeps it current.
+takes a while; after that it's incremental and the watcher keeps it current. Memex remembers
+your models, so later visits open straight into the chat; use **Change models** to switch.
 
 ### Configuration
 
@@ -211,19 +295,27 @@ keeping out of version control:
 | Variable | Purpose |
 |---|---|
 | `LLM_PROVIDER` | `ollama` (default) or `claude` |
-| `OLLAMA_MODEL` / `EMBED_MODEL` / `RERANKER_MODEL` | Model overrides |
-| `ANTHROPIC_API_KEY` | Only needed when `LLM_PROVIDER=claude` |
-| `MEMEX_DATA_DIR` · `LOG_LEVEL` | Storage location, log verbosity |
+| `OLLAMA_MODEL` / `EMBED_MODEL` / `RERANKER_MODEL` | Model overrides (setup saves the first two here) |
+| `OLLAMA_HOST` | Where Ollama runs (default `http://localhost:11434`) |
+| `ANTHROPIC_API_KEY` · `CLAUDE_MODEL` | Only used when `LLM_PROVIDER=claude` |
+| `LOG_LEVEL` | Log verbosity |
+
+Two `llm` settings in `config.yaml` decide how fast answers are:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `num_ctx` | `12288` | Tokens the model can hold. Too high and it no longer fits on the GPU, which is several times slower |
+| `think` | `true` | Reason silently before answering. `false` is faster but less accurate |
 
 ## Project layout
 
 ```
 ingestion/    watcher · parser · ocr · chunker · embedder
 storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · schema.sql
-agents/       router · query_agent · reranker · summarizer · memory_updater · graph
+agents/       router · query_agent · reranker · summarizer · ollama_llm · memory_updater · graph
 ui/           Streamlit app · analytics · model setup · components · styles
 eval/         harness · golden set · corpus (23 docs) · CLI runner
-tests/        311 unit tests
+tests/        384 unit tests
 config.yaml   all configuration
 main.py       entry point (pre-flight checks → launches UI)
 ```
@@ -234,7 +326,7 @@ main.py       entry point (pre-flight checks → launches UI)
 pytest tests/ -q
 ```
 
-311 tests, ~2 minutes. Your real index is never touched — the vector store, manifest, and
+384 tests, 1–2 minutes. Your real index is never touched — the vector store, manifest, and
 eval harness all run against temporary directories, and the watcher's event handlers are
 driven with synthetic events against fakes. The embedder tests load the real embedding
 model, so the first run needs it present in the HuggingFace cache (or a network connection
@@ -242,6 +334,12 @@ to fetch it).
 
 ## Design decisions worth calling out
 
+- **The context window is capped.** Left alone, Ollama reserves room for qwen3's full 40,960
+  tokens. That made a 9 GB model need 16.4 GB, so part of it ran on the CPU. 12,288 tokens hold
+  eight passages plus a long chat, and the whole model stays on the GPU.
+- **The search models run at half precision on a GPU.** They share it with the LLM, and at full
+  precision the three don't fit in 16 GB. Rankings are unchanged, and the vectors match an index
+  built at full precision (cosine similarity above 0.9999), so no re-index is needed.
 - **Hash-based incremental indexing.** The manifest stores a content hash per file, so
   re-indexing skips anything unchanged. Re-embedding 3,000 files to pick up one edit is the
   obvious naive design and it's unusable in practice.
@@ -270,6 +368,24 @@ to fetch it).
 - [x] OCR ingestion for scanned PDFs and images
 - [x] Analytics page — index growth, query latency, retrieval quality over time
 - [x] UI filters by file type, folder, and date
+- [x] Answers in seconds — the model stays on the GPU
+- [x] UI reachable from this computer only
+- [x] Models remembered between visits
+- [ ] Search by file name
+- [ ] Click a source to open the file
+- [ ] Save chats between visits
+- [ ] Index in the background, with progress
+- [ ] PowerPoint, Excel and notebooks
+
+## Known limitations
+
+- **File names aren't searchable**, only the text inside files. Sources show a name, not a path.
+- **Refreshing the page clears the chat.**
+- **The first index blocks the UI** until it finishes.
+- **Summaries cover the 8 best passages**, not a whole long document.
+- **"List my PDFs" gives totals**, not the files themselves.
+- **Some folder names are always skipped**: `data`, `env`, `tmp`, `Temp` and others under
+  `watch.exclude_dirs` and `watch.exclude` in `config.yaml`. Remove one if you keep real files there.
 
 ## The name
 
