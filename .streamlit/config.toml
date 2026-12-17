@@ -21,3 +21,8 @@ gatherUsageStats = false
 # lets Memex keep its "100% local, no cloud" promise and work offline.
 [server]
 enableStaticServing = true
+
+# Only this computer can open Memex. It has no login, and its answers can quote
+# anything in the index, so it must not be reachable from the network. Without
+# this line Streamlit listens on every network interface.
+address = "localhost"

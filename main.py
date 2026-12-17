@@ -228,8 +228,11 @@ def launch_streamlit() -> subprocess.Popen:
 
     log.info("Launching Streamlit on http://localhost:8501")
 
+    # Run from the project root: that's where Streamlit looks for
+    # .streamlit/config.toml, which keeps the UI off the network.
     process = subprocess.Popen(
         cmd,
+        cwd=Path(__file__).resolve().parent,
         stdout=sys.stdout,
         stderr=sys.stderr,
     )
