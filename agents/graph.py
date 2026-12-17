@@ -15,6 +15,7 @@ from langgraph.graph import StateGraph, END
 from agents.file_finder import FileFinder
 from agents.query_agent import QueryAgent, RetrievalFilters, RetrievedChunk
 from agents.reranker import ReRanker
+from agents.search import find_passages
 from agents.summarizer import Summarizer, SummarizerResponse, files_from_chunks, sources_from_chunks
 from agents.router import (
     QueryIntent,
@@ -43,10 +44,8 @@ class MemexState(TypedDict):
     query: str                                   # user's original question
     intent: str                                     # content|files|meta|chitchat
     filters: RetrievalFilters                       # scope restrictions for retrieval
-    retrieved_chunks: list[RetrievedChunk]          # from QueryAgent
-    reranked_chunks: list[RetrievedChunk]           # from ReRanker
+    chunks: list[RetrievedChunk]                    # from QueryAgent + ReRanker
     response: SummarizerResponse | None             # from Summarizer / meta / chitchat
-    error: str | None                             # set if any agent fails
 
 
 # Referential words that suggest a query depends on earlier turns and should be
@@ -115,47 +114,26 @@ def _find_files_node(state: MemexState, finder: FileFinder | None) -> dict:
     return {"response": response, "intent": QueryIntent.FILES.value}
 
 
-def _retrieve_node(state: MemexState, query_agent: QueryAgent) -> dict:
-    """Node 1 — embed query and fetch top-k chunks from ChromaDB."""
-    log.info("Graph — node: retrieve")
+def _search_node(
+    state: MemexState, summarizer: Summarizer, query_agent: QueryAgent, reranker: ReRanker
+) -> dict:
+    """Node 1 — find the passages to answer from (see agents/search.py)."""
+    log.info("Graph — node: search")
     try:
-        chunks = query_agent.retrieve(state["query"], filters=state.get("filters"))
-        return {"retrieved_chunks": chunks, "error": None}
+        questions = summarizer.split_question(state["query"])
+        return {"chunks": find_passages(questions, query_agent, reranker, state.get("filters"))}
     except Exception as e:
-        log.error(f"Retrieve node failed: {e}")
-        return {"retrieved_chunks": [], "error": str(e)}
-
-
-def _rerank_node(state: MemexState, reranker: ReRanker) -> dict:
-    """Node 2 — re-score retrieved chunks with cross-encoder."""
-    log.info("Graph — node: rerank")
-
-    error = state.get("error")
-    if error:
-        # Preserve the upstream error so it isn't silently dropped from state.
-        return {"reranked_chunks": [], "error": error}
-
-    # Bind these OUTSIDE the try so the except handler can always reference
-    # retrieved_chunks — otherwise a failure here would raise UnboundLocalError
-    # and mask the original error.
-    query = state["query"]
-    retrieved_chunks = state["retrieved_chunks"]
-
-    try:
-        reranked = reranker.rerank(query, retrieved_chunks)
-        return {"reranked_chunks": reranked}
-    except Exception as e:
-        log.error(f"Rerank node failed: {e}")
-        return {"reranked_chunks": retrieved_chunks, "error": str(e)}
+        log.error(f"Search node failed: {e}")
+        return {"chunks": []}
 
 
 def _summarize_node(state: MemexState, summarizer: Summarizer) -> dict:
-    """Node 3 — generate a grounded answer from re-ranked chunks."""
+    """Node 2 — generate a grounded answer from those passages."""
     log.info("Graph — node: summarize")
     try:
         response = summarizer.answer(
             query=state["query"],
-            chunks=state["reranked_chunks"] or state["retrieved_chunks"],
+            chunks=state["chunks"],
         )
         return {"response": response}
     except Exception as e:
@@ -178,7 +156,7 @@ class MemexGraph:
     Call .run(query) for each user question.
 
     Pipeline:
-        [START] → retrieve → rerank → summarize → [END]
+        [START] → route → find_files → search → summarize → [END]
 
     Usage:
         graph = MemexGraph(embedder, vector_store)
@@ -224,10 +202,10 @@ class MemexGraph:
         """Construct and compile the LangGraph StateGraph.
 
         Shape:
-            [START] → route ──┬─(content)→ find_files ─(no match)→ retrieve → rerank → summarize → [END]
-                              │                    └───(match)────────────────────────────→ [END]
-                              ├─(meta)────→ meta ─────────────────────────────────────────→ [END]
-                              └─(chitchat)→ chitchat ─────────────────────────────────────→ [END]
+            [START] → route ──┬─(content)→ find_files ─(no match)→ search → summarize → [END]
+                              │                    └───(match)─────────────────→ [END]
+                              ├─(meta)────→ meta ──────────────────────────────→ [END]
+                              └─(chitchat)→ chitchat ──────────────────────────→ [END]
         """
         builder = StateGraph(MemexState)
 
@@ -256,12 +234,10 @@ class MemexGraph:
 
         # RAG pipeline nodes
         builder.add_node(
-            "retrieve",
-            lambda state: _retrieve_node(cast(MemexState, state), self._query_agent),
-        )
-        builder.add_node(
-            "rerank",
-            lambda state: _rerank_node(cast(MemexState, state), self._reranker),
+            "search",
+            lambda state: _search_node(
+                cast(MemexState, state), self._summarizer, self._query_agent, self._reranker
+            ),
         )
         builder.add_node(
             "summarize",
@@ -274,19 +250,18 @@ class MemexGraph:
         # dict[Hashable, str] (not the inferred dict[str, str]) so it matches the
         # invariant path_map type LangGraph's add_conditional_edges expects.
         branch_map: dict[Hashable, str] = {"find_files": "find_files", "chitchat": "chitchat"}
-        branch_map["meta"] = "meta" if self._meta_responder is not None else "retrieve"
+        branch_map["meta"] = "meta" if self._meta_responder is not None else "search"
         builder.add_conditional_edges("route", _select_branch, branch_map)
 
         # A matching file name is the whole answer; otherwise look inside files.
         builder.add_conditional_edges(
             "find_files",
-            lambda state: END if state.get("response") else "retrieve",
-            {END: END, "retrieve": "retrieve"},
+            lambda state: END if state.get("response") else "search",
+            {END: END, "search": "search"},
         )
 
         # RAG pipeline edges
-        builder.add_edge("retrieve", "rerank")
-        builder.add_edge("rerank", "summarize")
+        builder.add_edge("search", "summarize")
         builder.add_edge("summarize", END)
 
         # Non-RAG branches terminate immediately
@@ -325,10 +300,8 @@ class MemexGraph:
             "query": query.strip(),
             "intent": QueryIntent.CONTENT.value,
             "filters": filters or RetrievalFilters(),
-            "retrieved_chunks": [],
-            "reranked_chunks": [],
+            "chunks": [],
             "response": None,
-            "error": None,
         }
 
         final_state = self._graph.invoke(initial_state)
@@ -446,17 +419,18 @@ class MemexGraph:
             if search_query != query:
                 log.info(f"Rewrote follow-up ({len(query)} → {len(search_query)} chars)")
 
+        # One that asks about several things is searched for part by part.
+        questions = self._summarizer.split_question(search_query)
+
         started = time.perf_counter()
         try:
-            chunks = self._query_agent.retrieve(search_query, filters=filters)
-            reranked = self._reranker.rerank(search_query, chunks) if chunks else []
+            used = find_passages(questions, self._query_agent, self._reranker, filters)
         except Exception as e:
             log.error(f"stream retrieval failed: {e}")
             yield f"An error occurred while searching your files: {e}"
             return
         self._last_retrieval_s = time.perf_counter() - started
 
-        used = reranked or chunks
         self._last_chunks = used
         self._last_sources = sources_from_chunks(used)
         self._last_files = files_from_chunks(used)

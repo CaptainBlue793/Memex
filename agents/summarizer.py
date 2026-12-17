@@ -19,6 +19,7 @@ from pathlib import Path
 import yaml
 
 from agents.query_agent import RetrievedChunk
+from agents.search import may_ask_several
 from utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -65,10 +66,33 @@ _REWRITE_INSTRUCTION = (
 )
 
 
+# Instruction used to look up each thing a question asks about separately.
+_SPLIT_INSTRUCTION = """\
+Split a question into the separate questions that must be looked up to answer it.
+Output one question per line and nothing else. Each must make sense on its own, so
+repeat the names, dates and subject in it. Never answer the question, and never add
+anything it doesn't ask. If it asks about only one thing, output it unchanged.
+
+Question: What was the rent in 2023 and in 2024?
+What was the rent in 2023?
+What was the rent in 2024?
+
+Question: Does the Berlin office have more staff than Oslo?
+How many staff does the Berlin office have?
+How many staff does the Oslo office have?
+
+Question: Where did I write about salt and pepper squid?
+Where did I write about salt and pepper squid?"""
+
+_MAX_PARTS = 6
+_LIST_MARK_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+")
+
+
 def _build_context(chunks: list[RetrievedChunk]) -> str:
     """Format retrieved chunks into a readable, source-labelled context block."""
+    # No other number in the label: the model would sometimes cite that instead.
     parts = [
-        f"[{i}] Source: {chunk.file_name} (chunk {chunk.chunk_index})\n{chunk.text.strip()}"
+        f"[{i}] Source: {chunk.file_name}\n{chunk.text.strip()}"
         for i, chunk in enumerate(chunks, start=1)
     ]
     return "\n\n".join(parts)
@@ -310,6 +334,45 @@ class Summarizer:
             log.error(f"Summarizer stream failed ({self.provider}): {e}")
             yield f"\n\n[Error generating answer: {e}]"
 
+    def split_question(self, question: str) -> list[str]:
+        """
+        The separate questions in one that asks about several things, followed by
+        the question itself. Just the question if it asks about one thing, or on
+        any error.
+        """
+        if not may_ask_several(question):
+            return [question]
+        try:
+            out = self._ask_quickly(
+                _SPLIT_INSTRUCTION, f"Question: {question}", max_tokens=300
+            )
+        except Exception as e:
+            log.warning(f"Could not split the question, searching for it as a whole: {e}")
+            return [question]
+
+        lines = [_LIST_MARK_RE.sub("", line).strip() for line in _THINK_RE.sub("", out).splitlines()]
+        parts = list(dict.fromkeys(
+            line for line in lines
+            # A longer line isn't a question but the model getting carried away.
+            if line and len(line) <= 300 and line.casefold() != question.casefold()
+        ))
+        if len(parts) < 2:
+            return [question]
+        log.info(f"Question split into {len(parts)} parts")
+        return [*parts[:_MAX_PARTS], question]
+
+    def _ask_quickly(self, instruction: str, text: str, max_tokens: int) -> str:
+        """A small side task for the LLM, without letting it think first."""
+        if self.provider == "claude":
+            message = self._client.messages.create(
+                model=self._model,
+                max_tokens=max_tokens,
+                system=instruction,
+                messages=[{"role": "user", "content": text}],
+            )
+            return "".join(b.text for b in message.content if b.type == "text")
+        return self._llm.invoke(f"{instruction}\n\n{text}", think=False)
+
     def rewrite_query(self, query: str, history: list[HistoryTurn] | None) -> str:
         """
         Condense a follow-up question + conversation into a standalone query,
@@ -322,18 +385,7 @@ class Summarizer:
         convo = _format_history(history)
         user_turn = f"{convo}\nFollow-up: {query}\n\nStandalone query:"
         try:
-            if self.provider == "claude":
-                message = self._client.messages.create(
-                    model=self._model,
-                    max_tokens=128,
-                    system=_REWRITE_INSTRUCTION,
-                    messages=[{"role": "user", "content": user_turn}],
-                )
-                out = "".join(b.text for b in message.content if b.type == "text")
-            else:
-                out = self._llm.invoke(
-                    f"{_REWRITE_INSTRUCTION}\n\n{user_turn}", think=False
-                )
+            out = self._ask_quickly(_REWRITE_INSTRUCTION, user_turn, max_tokens=128)
 
             rewritten = _THINK_RE.sub("", out).strip().strip('"').strip()
             return rewritten or query

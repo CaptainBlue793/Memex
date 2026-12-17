@@ -250,6 +250,21 @@ class QueryAgent:
 
         return chunks[:k] if k else chunks
 
+    def keyword_matches(
+        self, query: str, filters: RetrievalFilters | None = None, limit: int = 10
+    ) -> list[RetrievedChunk]:
+        """Chunks sharing the query's rarest words, best first. No meaning involved."""
+        if self.manifest is None:
+            return []
+        filters = filters or RetrievalFilters()
+        pool = limit * _FILTER_POOL_FACTOR if filters.active else limit
+        ids = [cid for cid, _ in self.manifest.keyword_search(query, pool)]
+        found = self.vector_store.get_by_ids(ids)
+        chunks = [
+            _to_chunk({"id": cid, "distance": 1.0, **found[cid]}) for cid in ids if cid in found
+        ]
+        return _apply_post_filters(chunks, filters)[:limit]
+
     @staticmethod
     def _where_clause(filters: RetrievalFilters) -> dict | None:
         """Chroma `where` for the one filter it can evaluate natively."""

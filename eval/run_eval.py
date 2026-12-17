@@ -66,15 +66,19 @@ def build_index(corpus_dir: str, tmp_dir: str):
 
 
 def run(cases, query_agent, reranker, summarizer):
+    from agents.search import find_passages
+
     results = []
     for case in cases:
-        chunks = query_agent.retrieve(case.question)
-        reranked = reranker.rerank(case.question, chunks) if chunks else []
-        retrieved_sources = [c.file_name for c in reranked]
+        # The same steps as the app. Splitting a question up needs the LLM, so
+        # with --no-answers every question is searched for as a whole.
+        questions = summarizer.split_question(case.question) if summarizer else [case.question]
+        chunks = find_passages(questions, query_agent, reranker)
+        retrieved_sources = [c.file_name for c in chunks]
 
         answer, cited = "", []
         if summarizer is not None:
-            resp = summarizer.answer(case.question, reranked)
+            resp = summarizer.answer(case.question, chunks)
             answer, cited = resp.text, resp.sources
 
         results.append(evaluate_case(case, retrieved_sources, answer, cited))

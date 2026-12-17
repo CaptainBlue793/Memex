@@ -37,6 +37,7 @@ CATEGORIES = {
     "lexical",
     "paraphrase",
     "multi-hop",
+    "comparison",
     "distractor",
 }
 
@@ -223,9 +224,9 @@ class TestGoldenSet:
         assert present == CATEGORIES, f"unexercised categories: {CATEGORIES - present}"
 
     def test_multi_source_categories_really_are_multi_source(self):
-        """`ambiguous` and `multi-hop` are defined by needing more than one source."""
+        """`ambiguous`, `multi-hop` and `comparison` are defined by needing more than one source."""
         for case in _golden():
-            if case["category"] in {"ambiguous", "multi-hop"}:
+            if case["category"] in {"ambiguous", "multi-hop", "comparison"}:
                 assert len(case["expected_sources"]) > 1, case["question"]
             else:
                 assert len(case["expected_sources"]) == 1, case["question"]

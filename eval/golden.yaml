@@ -23,6 +23,8 @@
 #                     search cannot help. The dense half being measured.
 #    multi-hop      — needs two documents; only Recall@5 can tell the difference
 #                     between finding one of them and finding both.
+#    comparison     — asks for the same thing about two subjects, each in its own
+#                     document. The answer needs both, side by side.
 #    distractor     — another document shares a salient keyword in a different
 #                     sense ("attention" in psychology vs in Transformers).
 #
@@ -245,6 +247,21 @@
   # write it as "v2" or "version 2". A wrong answer says 1 and still fails.
   expected_keywords: ["2"]
   category: contrastive
+
+- question: "What embedding dimension did the v1 and the v2 retrieval configs use?"
+  expected_sources: ["memex-config-v1.md", "memex-config-v2.md"]
+  expected_keywords: ["384", "1024"]
+  category: comparison
+
+- question: "How much bigger is the chunk size in config v2 than in v1?"
+  expected_sources: ["memex-config-v1.md", "memex-config-v2.md"]
+  expected_keywords: ["500", "800"]
+  category: comparison
+
+- question: "Do CycleGAN and pix2pix need matched training pairs?"
+  expected_sources: ["cyclegan.md", "pix2pix.md"]
+  expected_keywords: ["CycleGAN", "pix2pix", "paired"]
+  category: comparison
 
 - question: "What does error MEMEX-E402 mean?"
   expected_sources: ["error-codes.md"]

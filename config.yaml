@@ -192,6 +192,9 @@ llm:
     - If the context only partially answers, give what you can and say what's
       missing. If it contains nothing relevant, say so plainly and suggest the
       user rephrase with more specific terms — do not guess.
+    - The context is only the few passages a search turned up, not all of the
+      user's files. So say you didn't find something, never that their files
+      don't contain it.
     - Be concise. Don't pad the answer or restate the question.
 
 

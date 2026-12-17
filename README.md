@@ -10,7 +10,7 @@ A local-first RAG system that indexes your documents and answers questions from 
 with citations, and without sending a single byte to the cloud.
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 586 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 618 tests passing
 </sub>
 
 </div>
@@ -102,7 +102,14 @@ The router only gives a canned reply when the **whole** message is small talk or
 Anything left over goes to retrieval, so "great, thanks" is thanks but "great expectations
 summary" is a search. A needless search costs seconds; a wrong canned reply loses the question.
 
-**5 · Answer** — a local LLM (`qwen3:14b` via Ollama) writes a grounded answer from those 8
+**Questions that ask about several things** ("rent in 2023 and in 2024?") get one search per thing.
+Searched for as a whole, the best passages can all be about one of them, and the answer then says
+the other is missing. If the wording suggests it ("and", "vs", "compare", …), the LLM first splits
+the question, in about 0.4 s. The parts, the whole question and its keyword matches then take turns
+supplying 12 passages. On 12 such questions over spreadsheets and notes, asked three times each, all
+36 answers were right.
+
+**5 · Answer** — a local LLM (`qwen3:14b` via Ollama) writes a grounded answer from those
 chunks with inline numbered citations — `[2]` renders as a chip naming its source file.
 Answers stream token-by-token; the last ~6 turns are kept for context, and referential
 follow-ups ("what about *it*?") are rewritten into standalone queries before retrieval.
@@ -135,6 +142,9 @@ sequenceDiagram
     opt Short or refers back ("it", "that")
         UI->>L: Reword as a standalone query (no thinking)
         L-->>UI: "What licence does Qdrant use?"
+    end
+    opt Asks about several things ("and", "vs")
+        UI->>L: Split into single questions, each searched for (no thinking)
     end
     UI->>S: Meaning + keyword search
     S->>X: Top 50 passages
@@ -256,7 +266,7 @@ attention, 4 vector stores, 4 Python topics, 3 image-translation models, and two
 that differ only in their numbers. Answering correctly means ranking within a cluster, not
 finding one.
 
-Each of the 42 questions is tagged with the capability it probes, so a regression can be
+Each of the 45 questions is tagged with the capability it probes, so a regression can be
 attributed instead of merely observed:
 
 | Category | What it isolates |
@@ -267,14 +277,16 @@ attributed instead of merely observed:
 | `lexical` | exact identifiers (`MEMEX-E402`, `lru_cache`, `PatchGAN`) — the BM25 half |
 | `paraphrase` | almost no vocabulary shared with the source — the dense half |
 | `multi-hop` | needs two documents, so Recall@5 separates one from both |
+| `comparison` | the same thing about two subjects, each in its own document |
 | `distractor` | a document sharing a keyword in another sense (attention in psychology) |
 
-On the full pipeline that scores **Hit@1 97.6% · Hit@3 100% · MRR 0.988 · Recall@5 100%**,
+On the full pipeline that scores **Hit@1 97.8% · Hit@3 100% · MRR 0.989 · Recall@5 100%**,
 with **100% keyword coverage** and **100% expected-source citation** on the generated answers
 (`llm.think: true`, the default; `false` answers a little faster but drops to 95.2%, including one
 plainly wrong answer).
 Those last two say the LLM stays grounded in what retrieval handed it; the retrieval numbers
-are the ones that move when you change the pipeline:
+are the ones that move when you change the pipeline (measured on the 42 questions from before
+the `comparison` ones were added, as was the `think: false` score):
 
 | Config | Hit@1 | MRR | `paraphrase` | `lexical` |
 |---|---|---|---|---|
@@ -351,10 +363,10 @@ Two `llm` settings in `config.yaml` decide how fast answers are:
 ```
 ingestion/    watcher · background · parser · ocr · chunker · embedder
 storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · chat_store · schema.sql
-agents/       router · file_finder · query_agent · reranker · summarizer · ollama_llm · memory_updater · graph
+agents/       router · file_finder · query_agent · reranker · search · summarizer · ollama_llm · memory_updater · graph
 ui/           Streamlit app · analytics · model setup · components · styles
 eval/         harness · golden set · corpus (23 docs) · CLI runner
-tests/        586 unit tests
+tests/        618 unit tests
 config.yaml   all configuration
 main.py       entry point (pre-flight checks → launches UI)
 ```
@@ -365,7 +377,7 @@ main.py       entry point (pre-flight checks → launches UI)
 pytest tests/ -q
 ```
 
-586 tests, about 2 minutes. Your real index is never touched — the vector store, manifest, and
+618 tests, about 2 minutes. Your real index is never touched — the vector store, manifest, and
 eval harness all run against temporary directories, and the watcher's event handlers are
 driven with synthetic events against fakes. The embedder tests load the real embedding
 model, so the first run needs it present in the HuggingFace cache (or a network connection
@@ -415,7 +427,7 @@ to fetch it).
 - [x] Save chats between visits
 - [x] Index in the background, with progress
 - [x] PowerPoint, Excel and notebooks
-- [ ] Questions that compare two things
+- [x] Questions that compare two things
 
 ## Known limitations
 
@@ -426,8 +438,8 @@ to fetch it).
 - **During the first index, answers only cover what's been read so far.** A notice says so until
   it's done.
 - **Summaries cover the 8 best passages**, not a whole long document.
-- **Comparing two things in one question can miss one of them** ("rent in 2023 and 2024"), and the
-  answer may then say it isn't in your files. Asking about one at a time works.
+- **Comparisons cover up to six things.** Beyond that, or for totals over a whole spreadsheet, answers
+  only use the passages found.
 - **Not read:** password-protected Office files, the old `.doc`, `.xls` and `.ppt` formats, charts,
   and text inside pictures on slides.
 - **"List my PDFs" gives totals**, not the files themselves.

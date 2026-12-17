@@ -227,6 +227,13 @@ class TestSummarizer:
         assert out == "What does the CycleGAN project do?"   # quotes stripped
         summarizer._llm.invoke.assert_called_once()
 
+    def test_passages_carry_only_the_number_to_cite(self):
+        """With the chunk number beside it, the model cited [18] of 12 passages."""
+        summarizer = self._ollama_summarizer("ok")
+        summarizer.answer("q", [_make_chunk("text", 18, "a.md")])
+        prompt = summarizer._llm.invoke.call_args.args[0]
+        assert "[1] Source: a.md\n" in prompt and "18" not in prompt
+
     def test_answer_passes_history_to_prompt(self, sample_chunks):
         summarizer = self._ollama_summarizer("ok")
         history = [{"role": "user", "content": "earlier question"}]
@@ -309,6 +316,7 @@ class TestMemexGraph:
             ["Memex ", "uses ", "ChromaDB."]
         )
         mock_summarizer.rewrite_query.side_effect = lambda q, h: q
+        mock_summarizer.split_question.side_effect = lambda q: [q]
         graph._summarizer = mock_summarizer
         graph._meta_responder = MetaResponder(manifest, vector_store)
         graph._chitchat_responder = ChitchatResponder()
@@ -371,6 +379,18 @@ class TestMemexGraph:
         list(graph.stream("what is it used for?", history))
         # "what is it used for?" is a follow-up → rewrite_query was invoked
         graph._summarizer.rewrite_query.assert_called_once()
+
+    @pytest.mark.parametrize("ask", [
+        lambda graph, q: "".join(graph.stream(q)), lambda graph, q: graph.run(q),
+    ])
+    def test_every_part_of_a_question_is_searched_for(self, graph, ask):
+        graph._summarizer.split_question.side_effect = lambda q: ["part one", "part two", q]
+        graph._query_agent = MagicMock(wraps=graph._query_agent)
+        ask(graph, "one and two?")
+        asked = [call.args[0] for call in graph._query_agent.retrieve.call_args_list]
+        assert asked == ["part one", "part two", "one and two?"]
+        used = (graph._summarizer.answer_stream.call_args or graph._summarizer.answer.call_args)
+        assert "one and two?" in (*used.args, *used.kwargs.values())    # answers the real question
 
     def test_graph_stream_finds_a_file_by_name(self, graph):
         text = "".join(graph.stream("where is my passport scan?"))
@@ -624,6 +644,22 @@ class TestHybridRetrieval:
         ids = {c.id for c in chunks}
         assert {"c1", "d1", "c2"} <= ids
         vs.get_by_ids.assert_called_once()   # the sparse-only chunk was hydrated
+
+    def test_keyword_matches(self, tmp_path):
+        manifest = Manifest(db_path=tmp_path / "m.db")
+        manifest.init()
+        store = VectorStore(chroma_dir=tmp_path / "chroma")
+        texts = {"a.md": "monthly cost rent", "b.txt": "monthly cost rent", "c.md": "monthly cost food"}
+        for name, text in texts.items():
+            store.upsert([name], [[1.0, 2.0]], [text],
+                         [{"file_path": f"/d/{name}", "file_name": name, "extension": name[1:]}])
+            file_id = manifest.upsert_file(f"/d/{name}", "h", 1, name[1:], 1)
+            manifest.upsert_chunks(file_id, [name], [1], [text])
+        agent = QueryAgent(MagicMock(), store, manifest)
+        assert {c.id for c in agent.keyword_matches("the rent")} == {"a.md", "b.txt"}
+        filters = RetrievalFilters(extensions=(".md",))
+        assert [c.id for c in agent.keyword_matches("the rent", filters)] == ["a.md"]
+        assert QueryAgent(MagicMock(), store, None).keyword_matches("the rent") == []
 
     def test_dense_only_when_no_manifest(self, tmp_path):
         emb = MagicMock(spec=Embedder)
