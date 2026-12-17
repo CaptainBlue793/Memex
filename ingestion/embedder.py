@@ -13,6 +13,7 @@ from sentence_transformers import SentenceTransformer
 
 from ingestion.chunker import Chunk
 from utils.logger import get_logger
+from utils.precision import dtype_for
 
 log = get_logger(__name__)
 
@@ -70,6 +71,7 @@ class Embedder:
         self._model = SentenceTransformer(
             self.model_name,
             device=self.device,
+            model_kwargs={"torch_dtype": dtype_for(self.device)},
         )
 
         log.info(
@@ -97,17 +99,7 @@ class Embedder:
 
         texts = [chunk.text for chunk in chunks]
 
-        embeddings = self._model.encode(
-            texts,
-            batch_size=self.batch_size,
-            normalize_embeddings=self.normalize,
-            show_progress_bar=False,
-            convert_to_numpy=True,
-        )
-
-        # np.asarray pins the return to a concrete 2-D array (N × dim) so the
-        # .tolist() conversion is unambiguous to type-checkers and callers.
-        result: list[list[float]] = np.asarray(embeddings).tolist()
+        result: list[list[float]] = self._encode(texts).tolist()
 
         dim = len(result[0]) if result else 0
         log.debug(f"Embedded {len(chunks)} chunks → dim={dim}")
@@ -129,15 +121,32 @@ class Embedder:
         if not query or not query.strip():
             raise ValueError("Query string cannot be empty")
 
-        vector = self._model.encode(
-            query.strip(),
-            normalize_embeddings=self.normalize,
-            convert_to_numpy=True,
-        )
-        result: list[float] = np.asarray(vector).tolist()
+        result: list[float] = self._encode([query.strip()])[0].tolist()
 
         log.debug(f"Embedded query ({len(query)} chars) → dim={len(result)}")
         return result
+
+    def _encode(self, texts: list[str]) -> np.ndarray:
+        """
+        Embed texts into an (N × dim) float32 array.
+
+        Normalised here rather than by the model: on the GPU it runs at half
+        precision, and rounding there leaves vectors slightly off unit length.
+        """
+        vectors = np.asarray(
+            self._model.encode(
+                texts,
+                batch_size=self.batch_size,
+                normalize_embeddings=False,
+                show_progress_bar=False,
+                convert_to_numpy=True,
+            ),
+            dtype=np.float32,
+        )
+        if self.normalize:
+            norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+            vectors = vectors / np.maximum(norms, 1e-12)
+        return vectors
 
     @property
     def embedding_dim(self) -> int:

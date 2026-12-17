@@ -10,10 +10,12 @@ import os
 from pathlib import Path
 
 import yaml
+import torch
 from sentence_transformers import CrossEncoder
 
 from agents.query_agent import RetrievedChunk
 from utils.logger import get_logger
+from utils.precision import dtype_for
 
 log = get_logger(__name__)
 
@@ -61,7 +63,12 @@ class ReRanker:
         self.top_n = cfg.get("top_n", 5)
 
         log.info(f"Loading re-ranker model: {self.model_name}")
-        self._model = CrossEncoder(self.model_name)
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        self._model = CrossEncoder(
+            self.model_name,
+            device=device,
+            automodel_args={"torch_dtype": dtype_for(device)},
+        )
         log.info("ReRanker ready")
 
     def rerank(
