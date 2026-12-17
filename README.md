@@ -10,7 +10,7 @@ A local-first RAG system that indexes your documents and answers questions from 
 with citations, and without sending a single byte to the cloud.
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 388 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 479 tests passing
 </sub>
 
 </div>
@@ -46,10 +46,13 @@ flowchart LR
     Q[Your question] --> R{Is the whole message<br/>small talk, or about<br/>the index?}
     R -->|small talk| CH[Instant reply]
     R -->|about the index| M[Index stats]
-    R -->|anything else| S[Retrieve]
+    R -->|anything else| F{Asks for a file,<br/>and a name matches?}
+    F -->|yes| FL[List of files<br/>click to open]
+    F -->|no| S[Retrieve]
 
     D --> S
     E --> S
+    E --> F
     S -->|top 50| RR[Re-rank<br/>cross-encoder]
     RR -->|best 8| SUM[Local LLM<br/>answer + citations]
 ```
@@ -92,6 +95,16 @@ Answers stream token-by-token; the last ~6 turns are kept for context, and refer
 follow-ups ("what about *it*?") are rewritten into standalone queries before retrieval.
 Sidebar filters narrow retrieval by file type, folder, or modified date.
 
+**Finding a file by name.** "Where is my passport_scan file?" is answered from the file names,
+in under a second and without the LLM. Upper case, accents, spaces, `_` and `-` don't matter, and
+a folder name can narrow it down ("where is the FrameSmith readme file?"). This also finds files
+with no text in them, such as a wordless photo. If no name matches, the question goes to
+retrieval as usual.
+
+**Click a source to open it.** Documents, images and web pages open in their usual program. Code
+and config files are only shown in their folder, because on Windows "opening" a `.py` or `.js`
+file runs it. The list of types that open is `OPENABLE` in `utils/open_file.py`.
+
 ### What happens when you ask
 
 ```mermaid
@@ -105,7 +118,7 @@ sequenceDiagram
 
     You->>UI: "What about its licence?"
     UI->>R: Classify
-    R-->>UI: Content question
+    R-->>UI: Content question, no file name matches
     opt Short or refers back ("it", "that")
         UI->>L: Reword as a standalone query (no thinking)
         L-->>UI: "What licence does Qdrant use?"
@@ -312,10 +325,10 @@ Two `llm` settings in `config.yaml` decide how fast answers are:
 ```
 ingestion/    watcher · parser · ocr · chunker · embedder
 storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · schema.sql
-agents/       router · query_agent · reranker · summarizer · ollama_llm · memory_updater · graph
+agents/       router · file_finder · query_agent · reranker · summarizer · ollama_llm · memory_updater · graph
 ui/           Streamlit app · analytics · model setup · components · styles
 eval/         harness · golden set · corpus (23 docs) · CLI runner
-tests/        388 unit tests
+tests/        479 unit tests
 config.yaml   all configuration
 main.py       entry point (pre-flight checks → launches UI)
 ```
@@ -326,7 +339,7 @@ main.py       entry point (pre-flight checks → launches UI)
 pytest tests/ -q
 ```
 
-388 tests, 1–2 minutes. Your real index is never touched — the vector store, manifest, and
+479 tests, 1–2 minutes. Your real index is never touched — the vector store, manifest, and
 eval harness all run against temporary directories, and the watcher's event handlers are
 driven with synthetic events against fakes. The embedder tests load the real embedding
 model, so the first run needs it present in the HuggingFace cache (or a network connection
@@ -371,15 +384,16 @@ to fetch it).
 - [x] Answers in seconds — the model stays on the GPU
 - [x] UI reachable from this computer only
 - [x] Models remembered between visits
-- [ ] Search by file name
-- [ ] Click a source to open the file
+- [x] Search by file name
+- [x] Click a source to open the file
 - [ ] Save chats between visits
 - [ ] Index in the background, with progress
 - [ ] PowerPoint, Excel and notebooks
 
 ## Known limitations
 
-- **File names aren't searchable**, only the text inside files. Sources show a name, not a path.
+- **File names are only used to find files.** "Where is budget_2024.pdf?" works, but "summarise
+  budget_2024.pdf" searches the text inside files. Only supported file types are known at all.
 - **Refreshing the page clears the chat.**
 - **The first index blocks the UI** until it finishes.
 - **Summaries cover the 8 best passages**, not a whole long document.

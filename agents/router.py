@@ -8,6 +8,7 @@
 #
 #  Intents:
 #      CONTENT  — a real question about the user's files  → RAG pipeline
+#                 (or FILES, if it names a file that exists — see file_finder.py)
 #      META     — a question about the index itself       → MetaResponder
 #      CHITCHAT — greeting / capability / thanks / help    → ChitchatResponder
 # ─────────────────────────────────────────
@@ -25,6 +26,7 @@ log = get_logger(__name__)
 
 class QueryIntent(str, Enum):
     CONTENT = "content"
+    FILES = "files"         # content question answered by file name; set by the graph
     META = "meta"
     CHITCHAT = "chitchat"
 
@@ -233,6 +235,8 @@ class ChitchatResponder:
         "- \"How do I run the FrameSmith optimizer?\"\n"
         "- \"Summarize my notes on distributed consensus.\"\n"
         "- \"Where did I describe the ArxivLens embedding pipeline?\"\n\n"
+        "To find a file by its name, ask *\"where is my passport_scan file?\"* — "
+        "then click it to open it.\n\n"
         "You can also ask about the index itself — e.g. \"how many files did you "
         "index?\" The sidebar shows live stats, and each answer has an expandable "
         "\"source passages\" panel so you can see exactly what I based it on."

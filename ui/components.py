@@ -5,6 +5,7 @@
 #  All styling via ui/styles.py.
 # ─────────────────────────────────────────
 
+import html
 import math
 import re
 import shutil
@@ -15,6 +16,7 @@ from pathlib import Path
 from agents.query_agent import RetrievalFilters, RetrievedChunk
 from agents.summarizer import SummarizerResponse
 from storage.manifest import Manifest
+from utils.open_file import open_file
 
 
 # ── Logo asset ─────────────────────────────
@@ -127,10 +129,11 @@ def render_user_message(text: str) -> None:
         st.markdown(text)
 
 
-def render_assistant_message(response: SummarizerResponse) -> None:
+def render_assistant_message(response: SummarizerResponse, key: str) -> None:
+    """`key` has to be unique to the message: its source buttons are named after it."""
     with st.chat_message("assistant"):
         render_answer_text(response.text, response.chunks)
-        render_source_chips(response.sources)
+        render_source_chips(response.files, key)
         render_answer_meta(response)
 
 
@@ -213,15 +216,48 @@ def render_answer_meta(response: SummarizerResponse) -> None:
             st.code(response.text, language=None)
 
 
-def render_source_chips(sources: list[str]) -> None:
-    """Row of source-file chips shown under an answer."""
-    if not sources:
+def file_labels(files: list[str]) -> list[str]:
+    """File names, with the folder in front where two files share a name."""
+    names = [Path(f).name for f in files]
+    return [
+        f"{Path(f).parent.name}/{name}" if names.count(name) > 1 else name
+        for f, name in zip(files, names)
+    ]
+
+
+def _escape_markdown(text: str) -> str:
+    """Button labels are markdown, where __init__.py would turn bold."""
+    return re.sub(r"([^\w\s])|(_)", r"\\\g<0>", text)
+
+
+def _open_source(path: str) -> None:
+    """Click handler: open the file and say what happened."""
+    name = _escape_markdown(Path(path).name)
+    try:
+        opened = open_file(path)
+    except FileNotFoundError:
+        st.toast(f"{name} isn't there any more. It may have been moved or deleted.")
+    except OSError:
+        st.toast(f"Couldn't open {name}. This computer may have no program for it.")
+    else:
+        st.toast(f"Opened {name}" if opened else f"Showing {name} in its folder")
+
+
+def render_source_chips(files: list[str], key: str) -> None:
+    """Row of source-file chips under an answer. Clicking one opens the file."""
+    if not files:
         return
-    chips = "".join(
-        f'<span class="memex-source-chip">{_ext_icon(src)} {Path(src).name}</span>'
-        for src in sources
-    )
-    st.markdown(f'<div class="memex-sources">{chips}</div>', unsafe_allow_html=True)
+    with st.container():
+        # styles.py lays out any block holding this marker as a row of chips.
+        st.markdown('<span class="memex-open-files"></span>', unsafe_allow_html=True)
+        for i, (path, label) in enumerate(zip(files, file_labels(files))):
+            st.button(
+                _escape_markdown(label),
+                key=f"open_{key}_{i}",
+                help="`" + path.replace("`", "'") + "`",
+                on_click=_open_source,
+                args=(path,),
+            )
 
 
 # ── Source chunk expander ──────────────────
@@ -239,36 +275,40 @@ def chunk_relevance(chunk: RetrievedChunk) -> float:
     return max(0.0, min(1.0, 1 - chunk.distance / 2))
 
 
-def render_source_chunks(chunks: list[RetrievedChunk]) -> None:
-    """Compact ranked list of the sources, each with a relevance meter."""
-    if not chunks:
-        return
-
+def source_rows(chunks: list[RetrievedChunk]) -> str:
+    """HTML for the ranked source list: name, folder and a relevance meter each."""
     rows = []
     for i, chunk in enumerate(chunks, start=1):
         pct = round(chunk_relevance(chunk) * 100)
-        name = chunk.file_name
+        name = html.escape(chunk.file_name)
+        folder = html.escape(str(Path(chunk.file_path).parent)) if chunk.file_path else ""
         # Snippet shown on hover (title attr) so the list stays compact but the
         # passage text isn't lost. Escape quotes/angle-brackets for the attribute.
-        snippet = (
-            chunk.text[:300]
-            .replace("&", "&amp;").replace('"', "&quot;")
-            .replace("<", "&lt;").replace(">", "&gt;")
-        )
+        # On one line: a blank line would end the HTML block, and the rest of the
+        # list would spill onto the page as text.
+        snippet = html.escape(" ".join(chunk.text[:300].split()))
         tip = f"chunk {chunk.chunk_index} — {snippet}…"
         rows.append(
             f'<div class="memex-src-row" title="{tip}">'
             f'<span class="memex-src-rank">{i}</span>'
-            f'<span class="memex-src-name">{_ext_icon(name)} {name}</span>'
+            f'<span class="memex-src-name">{_ext_icon(chunk.file_name)} {name}'
+            f'<span class="memex-src-folder">{folder}</span></span>'
             f'<span class="memex-src-meter">'
             f'<span class="memex-src-fill" style="width:{pct}%"></span></span>'
             f'<span class="memex-src-pct">{pct}%</span>'
             f'</div>'
         )
 
+    return "".join(rows)
+
+
+def render_source_chunks(chunks: list[RetrievedChunk]) -> None:
+    """Compact ranked list of the sources, each with a relevance meter."""
+    if not chunks:
+        return
     with st.expander(f"{len(chunks)} sources", expanded=False):
         st.markdown(
-            '<div class="memex-src-list">' + "".join(rows) + "</div>",
+            '<div class="memex-src-list">' + source_rows(chunks) + "</div>",
             unsafe_allow_html=True,
         )
 

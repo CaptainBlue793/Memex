@@ -17,6 +17,7 @@ from agents.query_agent import (
     _FILTER_POOL_FACTOR,
     _apply_post_filters,
 )
+from agents.file_finder import FileFinder
 from agents.reranker import ReRanker
 from agents.summarizer import Summarizer, SummarizerResponse
 from agents.graph import MemexGraph
@@ -289,6 +290,7 @@ class TestMemexGraph:
         manifest = Manifest(db_path=tmp_path / "manifest.db")
         manifest.init()
         manifest.upsert_file("/docs/memex.md", "h", 60, ".md", 1)
+        manifest.upsert_file("/photos/passport_scan.jpg", "h", 60, ".jpg", 0)
 
         graph = MemexGraph.__new__(MemexGraph)
         graph._query_agent = QueryAgent(embedder, vector_store, manifest)
@@ -309,6 +311,7 @@ class TestMemexGraph:
         graph._summarizer = mock_summarizer
         graph._meta_responder = MetaResponder(manifest, vector_store)
         graph._chitchat_responder = ChitchatResponder()
+        graph._file_finder = FileFinder(manifest)
         graph._graph = graph._build_graph()
 
         return graph
@@ -367,6 +370,30 @@ class TestMemexGraph:
         list(graph.stream("what is it used for?", history))
         # "what is it used for?" is a follow-up → rewrite_query was invoked
         graph._summarizer.rewrite_query.assert_called_once()
+
+    def test_graph_stream_finds_a_file_by_name(self, graph):
+        text = "".join(graph.stream("where is my passport scan?"))
+        assert "passport_scan.jpg" in text
+        assert graph.last_files == ["/photos/passport_scan.jpg"]
+        assert graph.last_intent == "files"
+        graph._summarizer.answer_stream.assert_not_called()
+
+    def test_graph_stream_falls_back_to_content_when_no_name_matches(self, graph):
+        text = "".join(graph.stream("where is my chromadb file?"))
+        assert "No file name matches" in text
+        assert text.endswith("Memex uses ChromaDB.")
+        assert graph.last_files == ["/docs/memex.md"]
+        assert graph.last_intent == "content"
+
+    def test_graph_stream_forgets_files_from_the_last_question(self, graph):
+        "".join(graph.stream("where is my passport scan?"))
+        "".join(graph.stream("hi"))
+        assert graph.last_files == []
+
+    def test_graph_run_finds_a_file_by_name(self, graph):
+        response = graph.run("where is my passport scan?")
+        assert response.files == ["/photos/passport_scan.jpg"]
+        graph._summarizer.answer.assert_not_called()
 
     def test_graph_chitchat_query(self, graph):
         response = graph.run("hi")

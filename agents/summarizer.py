@@ -96,6 +96,14 @@ def sources_from_chunks(chunks: list[RetrievedChunk]) -> list[str]:
     return sources
 
 
+def files_from_chunks(chunks: list[RetrievedChunk]) -> list[str]:
+    """
+    Deduplicated source file paths, preserving first-seen order. Unlike
+    `sources_from_chunks`, two files that share a name both stay in.
+    """
+    return list(dict.fromkeys(chunk.file_path for chunk in chunks if chunk.file_path))
+
+
 class Summarizer:
     """
     Synthesizes a grounded answer from re-ranked chunks — the final stage of
@@ -344,6 +352,8 @@ class SummarizerResponse:
         chunks:    The raw chunks used to generate the answer (for UI display).
         latency_s: Wall-clock seconds the answer took, or None if untimed.
         model:     The model that generated it, for the UI's answer footer.
+        files:     Paths of the files behind the answer, for the UI to open.
+                   Taken from the chunks unless given.
     """
 
     def __init__(
@@ -353,10 +363,12 @@ class SummarizerResponse:
         chunks: list[RetrievedChunk] | None = None,
         latency_s: float | None = None,
         model: str | None = None,
+        files: list[str] | None = None,
     ):
         self.text = text
         self.sources = sources
         self.chunks = chunks or []
+        self.files = files if files is not None else files_from_chunks(self.chunks)
         self.latency_s = latency_s
         self.model = model
 

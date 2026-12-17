@@ -41,7 +41,7 @@ def machine(tmp_path):
         patch("storage.manifest._default_db_path", lambda: db),
         patch("storage.vector_store.VectorStore", return_value=vector_store),
         patch("ingestion.embedder.Embedder"),
-        patch("agents.graph.MemexGraph"),
+        patch("agents.graph.MemexGraph") as graph,
         patch("ingestion.watcher.start_watcher"),
         patch("ingestion.watcher.run_full_index") as run_index,
         patch("ui.model_setup.save_model_config") as save,
@@ -53,6 +53,7 @@ def machine(tmp_path):
         os.environ.pop("OLLAMA_MODEL", None)
         os.environ.pop("EMBED_MODEL", None)
         state.db, state.run_index, state.save = db, run_index, save
+        state.graph = graph.return_value
         yield state
     st.cache_resource.clear()
     st.cache_data.clear()
@@ -149,3 +150,20 @@ def test_picking_another_model_is_kept_and_saved(machine):
     assert not app.exception
     machine.save.assert_called_once_with("phi4:14b", "BAAI/bge-m3")
     assert len(app.chat_input) == 1
+
+
+@pytest.mark.parametrize("intent, names_model", [("files", False), ("content", True)])
+def test_answer_shows_its_files_and_credits_the_model_only_if_used(machine, intent, names_model):
+    _save_choice()
+    _build_index(machine)
+    machine.graph.stream.side_effect = lambda *a: iter(["An answer"])
+    machine.graph.last_files = ["/docs/trip.pdf"]
+    machine.graph.last_sources, machine.graph.last_chunks = ["trip.pdf"], []
+    machine.graph.last_intent, machine.graph.last_retrieval_s = intent, None
+    app = _open()
+    app.chat_input[0].set_value("where is my trip file?").run()
+    assert not app.exception
+    # A set: AppTest keeps the streamed drawing as well as the one that replaces it.
+    assert {b.label for b in app.main.button} == {r"trip\.pdf"}
+    footer = next(m.value for m in app.markdown if "memex-answer-meta" in m.value and "<div" in m.value)
+    assert ("qwen3:14b" in footer) is names_model

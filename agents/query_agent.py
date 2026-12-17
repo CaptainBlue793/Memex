@@ -87,6 +87,28 @@ class RetrievalFilters:
 _FILTER_POOL_FACTOR = 4
 
 
+def passes_filters(path: str, filters: RetrievalFilters) -> bool:
+    """
+    Whether a file is inside the requested scope.
+
+    The modified-date check stats the file on disk rather than reading a stored
+    timestamp — the index doesn't carry one, and the on-disk mtime is both
+    authoritative and current. A missing file (deleted since indexing) simply
+    fails the filter.
+    """
+    p = Path(path)
+    if filters.extensions and p.suffix.lower() not in {e.lower() for e in filters.extensions}:
+        return False
+    if filters.folders and not any(p.is_relative_to(folder) for folder in filters.folders):
+        return False
+    if filters.modified_after is not None:
+        try:
+            return p.stat().st_mtime >= filters.modified_after
+        except OSError:
+            return False
+    return True
+
+
 def _apply_post_filters(
     chunks: list[RetrievedChunk],
     filters: RetrievalFilters,
@@ -98,40 +120,13 @@ def _apply_post_filters(
     dense side: the BM25 half of hybrid retrieval has no extension filter, so
     keyword-only hits would otherwise slip through unfiltered.
 
-    The modified-date check stats the file on disk rather than reading a stored
-    timestamp — chunk metadata doesn't carry one, and the on-disk mtime is both
-    authoritative and current. stat() is cached per file so a file contributing
-    several chunks is only touched once, and a missing file (deleted since
-    indexing) simply fails the filter.
+    Each file is checked once, however many chunks it contributes.
     """
-    exts = {e.lower() for e in filters.extensions}
-    folders = [Path(f) for f in filters.folders]
-    mtimes: dict[str, float | None] = {}
-
-    def _mtime(path: str) -> float | None:
-        if path not in mtimes:
-            try:
-                mtimes[path] = Path(path).stat().st_mtime
-            except OSError:
-                mtimes[path] = None
-        return mtimes[path]
-
-    def _in_folders(path: str) -> bool:
-        p = Path(path)
-        return any(p.is_relative_to(folder) for folder in folders)
-
-    kept = []
-    for chunk in chunks:
-        if exts and chunk.extension.lower() not in exts:
-            continue
-        if folders and not _in_folders(chunk.file_path):
-            continue
-        if filters.modified_after is not None:
-            mtime = _mtime(chunk.file_path)
-            if mtime is None or mtime < filters.modified_after:
-                continue
-        kept.append(chunk)
-    return kept
+    verdicts = {
+        path: passes_filters(path, filters)
+        for path in {chunk.file_path for chunk in chunks}
+    }
+    return [chunk for chunk in chunks if verdicts[chunk.file_path]]
 
 
 def _to_chunk(result: dict) -> RetrievedChunk:

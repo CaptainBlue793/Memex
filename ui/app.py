@@ -36,6 +36,7 @@ from ui.components import (
 )
 from agents.graph import MemexGraph
 from agents.query_agent import RetrievalFilters
+from agents.router import QueryIntent
 from agents.summarizer import SummarizerResponse
 from agents.memory_updater import MemoryUpdater
 from ingestion.chunker import Chunker
@@ -333,11 +334,14 @@ def _render_chat(
     if not st.session_state.messages:
         render_empty_state()
     else:
-        for msg in st.session_state.messages[-max_hist:]:
+        # Numbered from the start of the chat, so a message keeps its number (and
+        # its buttons keep their keys) when older ones drop out of view.
+        numbered = list(enumerate(st.session_state.messages))
+        for number, msg in numbered[-max_hist:]:
             if msg["role"] == "user":
                 render_user_message(msg["content"])
             else:
-                render_assistant_message(msg["response"])
+                render_assistant_message(msg["response"], key=f"msg{number}")
                 if show_chunks and msg["response"].chunks:
                     render_source_chunks(msg["response"].chunks)
 
@@ -368,22 +372,24 @@ def _render_chat(
         with st.chat_message("assistant"):
             answer_text = st.write_stream(_timed_tokens())
             elapsed = time.perf_counter() - started
-            sources = graph.last_sources
+            files = graph.last_files
             chunks = graph.last_chunks
 
             # Sources are drawn inline so they appear the moment streaming ends.
             # The answer itself is left as write_stream rendered it — the rerun
             # below immediately redraws it with [n] markers as citation chips.
-            render_source_chips(sources)
+            render_source_chips(files, key="latest")
             if show_chunks and chunks:
                 render_source_chunks(chunks)
 
         response = SummarizerResponse(
             text=answer_text,
-            sources=sources,
+            sources=graph.last_sources,
             chunks=chunks,
+            files=files,
             latency_s=elapsed,
-            model=model,
+            # Only credit the model when it wrote the answer.
+            model=model if graph.last_intent == QueryIntent.CONTENT.value else None,
         )
         st.session_state.messages.append({"role": "assistant", "response": response})
         _log_query(manifest, graph, filters, model, elapsed, first_token_s)

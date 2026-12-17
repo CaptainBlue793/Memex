@@ -12,9 +12,10 @@ from typing import TypedDict, cast
 
 from langgraph.graph import StateGraph, END
 
+from agents.file_finder import FileFinder
 from agents.query_agent import QueryAgent, RetrievalFilters, RetrievedChunk
 from agents.reranker import ReRanker
-from agents.summarizer import Summarizer, SummarizerResponse, sources_from_chunks
+from agents.summarizer import Summarizer, SummarizerResponse, files_from_chunks, sources_from_chunks
 from agents.router import (
     QueryIntent,
     classify_intent,
@@ -40,7 +41,7 @@ class MemexState(TypedDict):
     merge is all we need — there are no concurrent updates to reconcile.
     """
     query: str                                   # user's original question
-    intent: str                                     # from router: content|meta|chitchat
+    intent: str                                     # content|files|meta|chitchat
     filters: RetrievalFilters                       # scope restrictions for retrieval
     retrieved_chunks: list[RetrievedChunk]          # from QueryAgent
     reranked_chunks: list[RetrievedChunk]           # from ReRanker
@@ -97,7 +98,21 @@ def _select_branch(state: MemexState) -> str:
         return "meta"
     if intent == QueryIntent.CHITCHAT.value:
         return "chitchat"
-    return "retrieve"
+    return "find_files"
+
+
+def _find_files_node(state: MemexState, finder: FileFinder | None) -> dict:
+    """Answer from file names if the question asks for a file and one matches."""
+    log.info("Graph — node: find_files")
+    try:
+        response = finder.find(state["query"], state.get("filters")) if finder else None
+    except Exception as e:
+        # Only a shortcut: retrieval can still answer without it.
+        log.error(f"Find-files node failed: {e}")
+        response = None
+    if response is None:
+        return {"response": None}
+    return {"response": response, "intent": QueryIntent.FILES.value}
 
 
 def _retrieve_node(state: MemexState, query_agent: QueryAgent) -> dict:
@@ -190,11 +205,14 @@ class MemexGraph:
             MetaResponder(manifest, vector_store) if manifest is not None else None
         )
         self._chitchat_responder = ChitchatResponder()
+        # Finding files by name reads the manifest, so it's off without one.
+        self._file_finder = FileFinder(manifest) if manifest is not None else None
 
         # Populated by stream() so the UI can render sources after the tokens
         # and log the query for the Analytics page.
         self._last_chunks: list[RetrievedChunk] = []
         self._last_sources: list[str] = []
+        self._last_files: list[str] = []
         self._last_intent: str = QueryIntent.CONTENT.value
         self._last_retrieval_s: float | None = None
 
@@ -206,9 +224,10 @@ class MemexGraph:
         """Construct and compile the LangGraph StateGraph.
 
         Shape:
-            [START] → route ──┬─(content)→ retrieve → rerank → summarize → [END]
-                              ├─(meta)────→ meta ─────────────────────────→ [END]
-                              └─(chitchat)→ chitchat ─────────────────────→ [END]
+            [START] → route ──┬─(content)→ find_files ─(no match)→ retrieve → rerank → summarize → [END]
+                              │                    └───(match)────────────────────────────→ [END]
+                              ├─(meta)────→ meta ─────────────────────────────────────────→ [END]
+                              └─(chitchat)→ chitchat ─────────────────────────────────────→ [END]
         """
         builder = StateGraph(MemexState)
 
@@ -230,6 +249,11 @@ class MemexGraph:
             lambda state: _chitchat_node(cast(MemexState, state), self._chitchat_responder),
         )
 
+        builder.add_node(
+            "find_files",
+            lambda state: _find_files_node(cast(MemexState, state), self._file_finder),
+        )
+
         # RAG pipeline nodes
         builder.add_node(
             "retrieve",
@@ -249,9 +273,16 @@ class MemexGraph:
 
         # dict[Hashable, str] (not the inferred dict[str, str]) so it matches the
         # invariant path_map type LangGraph's add_conditional_edges expects.
-        branch_map: dict[Hashable, str] = {"retrieve": "retrieve", "chitchat": "chitchat"}
+        branch_map: dict[Hashable, str] = {"find_files": "find_files", "chitchat": "chitchat"}
         branch_map["meta"] = "meta" if self._meta_responder is not None else "retrieve"
         builder.add_conditional_edges("route", _select_branch, branch_map)
+
+        # A matching file name is the whole answer; otherwise look inside files.
+        builder.add_conditional_edges(
+            "find_files",
+            lambda state: END if state.get("response") else "retrieve",
+            {END: END, "retrieve": "retrieve"},
+        )
 
         # RAG pipeline edges
         builder.add_edge("retrieve", "rerank")
@@ -330,8 +361,13 @@ class MemexGraph:
         return self._last_sources
 
     @property
+    def last_files(self) -> list[str]:
+        """Paths of the files behind the most recent stream() call."""
+        return self._last_files
+
+    @property
     def last_intent(self) -> str:
-        """How the most recent stream() call was routed: content | meta | chitchat."""
+        """How the most recent stream() was answered: content | files | meta | chitchat."""
         return self._last_intent
 
     @property
@@ -362,6 +398,7 @@ class MemexGraph:
         history = history or []
         self._last_chunks = []
         self._last_sources = []
+        self._last_files = []
         self._last_retrieval_s = None
 
         query = query.strip()
@@ -384,6 +421,23 @@ class MemexGraph:
             yield response.text
             return
 
+        # A question that names a file is answered with where that file is.
+        if self._file_finder is not None:
+            try:
+                found = self._file_finder.find(query, filters)
+                note = "" if found else self._file_finder.not_found_note(query, filters)
+            except Exception as e:
+                # Only a shortcut: retrieval can still answer without it.
+                log.error(f"stream file search failed: {e}")
+                found, note = None, ""
+            if found is not None:
+                self._last_intent = QueryIntent.FILES.value
+                self._last_sources, self._last_files = found.sources, found.files
+                yield found.text
+                return
+            if note:
+                yield note
+
         # CONTENT — rewrite follow-ups, retrieve, rerank, then stream the answer.
         search_query = query
         if history and _looks_like_followup(query):
@@ -404,6 +458,7 @@ class MemexGraph:
         used = reranked or chunks
         self._last_chunks = used
         self._last_sources = sources_from_chunks(used)
+        self._last_files = files_from_chunks(used)
 
         if not used:
             # Say so explicitly when a filter caused the miss — otherwise it looks

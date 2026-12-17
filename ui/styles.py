@@ -442,18 +442,28 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
 [data-testid="stChatInputSubmitButton"] { color: var(--accent-3) !important; }
 
 /* ── Source citation chips ─────────────────*/
-.memex-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 0.9rem; }
-.memex-source-chip {
-    display: inline-flex; align-items: center; gap: 5px;
-    background: var(--card); border: 1px solid var(--border);
-    box-shadow: var(--shadow-sm);
-    border-radius: 6px; padding: 3px 9px;
-    font-size: 0.71rem; color: var(--text-muted);
-    font-family: 'Fira Code', ui-monospace, monospace;
-    transition: color 0.12s ease, border-color 0.12s ease;
+/* Real buttons, so a click can open the file. Streamlit stacks widgets full
+   width; the marker span picks out the one block to lay out as a row. */
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-open-files) {
+    flex-direction: row; flex-wrap: wrap; gap: 6px; margin-top: 0.2rem;
 }
-.memex-source-chip:hover {
-    border-color: var(--accent-soft); color: var(--accent-2);
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-open-files)
+    > .element-container { width: auto !important; max-width: 100%; }
+[data-testid="stVerticalBlock"] > .element-container:has(.memex-open-files) { display: none; }
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-open-files) .stButton {
+    width: auto !important;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-open-files) button {
+    min-height: 0; padding: 3px 9px; border-radius: 6px;
+    background: var(--card) !important;
+    border-color: var(--border); color: var(--text-muted) !important;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-open-files) button:hover {
+    border-color: var(--accent-soft) !important; color: var(--accent-2) !important;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-open-files) button p {
+    font-size: 0.71rem !important; font-family: 'Fira Code', ui-monospace, monospace;
+    overflow-wrap: anywhere;
 }
 
 /* ── Inline citation chips ─────────────────
@@ -509,6 +519,10 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     color: var(--text-dim); font-family: 'Fira Code', ui-monospace, monospace;
     font-size: 0.77rem;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.memex-src-folder {
+    display: block; color: var(--text-faint); font-size: 0.66rem;
+    overflow: hidden; text-overflow: ellipsis;
 }
 .memex-src-meter {
     position: relative; height: 6px; width: 100%;
