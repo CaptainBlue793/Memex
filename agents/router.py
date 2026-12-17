@@ -30,55 +30,127 @@ class QueryIntent(str, Enum):
 
 
 # ── Intent classification ──────────────────
+#
+# A canned reply is only right when the WHOLE message is small talk or a
+# question about the index. So every pattern below is matched against the entire
+# message, never searched for inside it: "great, thanks" is thanks, but "great
+# expectations summary" has words left over and goes to retrieval. A wrong trip
+# through retrieval costs a few seconds; a wrong canned reply loses the question.
+#
+# Patterns run on normalised text (see `_normalise`): lowercase, no punctuation
+# or apostrophes, and one space after every word.
 
-# Words that signal the user is asking about a *topic inside* their files, e.g.
-# "what files mention decorators". When present, a meta-looking phrase like
-# "what files" should still be treated as a CONTENT query, not an index listing.
-_TOPIC_CONNECTORS = (
-    " about ", " mention", " contain", " regarding ", " related to ",
-    " discuss", " that say", " referencing", " reference ", " on the topic",
+
+def _words(*alternatives: str) -> str:
+    """Regex for one of these words/phrases, including its trailing space."""
+    return f"(?:(?:{'|'.join(alternatives)}) )"
+
+
+_GREETING = _words(
+    "hi", "hey", "hello", "yo", "sup", "howdy", "hiya",
+    "good (?:morning|afternoon|evening|day)",
 )
+_PRAISE = _words(
+    "thanks", "thank you", "thx", "ty", "cheers",
+    "nice", "great", "awesome", "perfect", "cool",
+)
+
+# Polite lead-ins that may come before the actual message.
+_OPENER_RE = re.compile(
+    f"(?:{_GREETING}|{_PRAISE}|" + _words("ok", "okay", "there", "memex") + ")+"
+)
+
+# Words that can surround praise without making it a question.
+_THANKS_RE = re.compile(
+    f"(?:{_PRAISE}|" + _words(
+        "ok", "okay", "yes", "memex", "so much", "very much", "a lot", "again",
+        "for", "that", "thats", "this", "it", "is", "was", "the", "your", "all",
+        "really", "very", "so", "super", "helpful", "useful",
+        "help", "answer", "job", "work", "one",
+    ) + ")+"
+)
+
+_HOW_ARE_YOU_RE = re.compile(
+    "(?:" + _words("how are (?:you|ya|u)") + _words("doing", "today") + "*|"
+    + _words("whats up", "what is up") + ")" + _words("memex") + "?"
+)
+
+_CAPABILITY_RE = re.compile(_words(
+    "help(?: me)?(?: please)?",
+    "what can you do(?: for me)?",
+    "what are you (?:able to do|capable of(?: doing)?)",
+    "(?:who|what) are you",
+    "(?:what is|whats) memex",
+    "how (?:do|does) (?:you|memex|this)(?: app)? work",
+    "how do i (?:use|talk to|ask) (?:you|memex|this)(?: app)?",
+    "what (?:should|can) i ask(?: you)?",
+    "give me (?:some |an )?examples?(?: questions?)?",
+))
 
 # META — questions about the index / the corpus as a whole (not their content).
-_META_PATTERNS = (
-    r"\bhow many (files|documents|docs|chunks|things)\b",
-    r"\bnumber of (files|documents|docs|chunks)\b",
-    r"\b(what|which|list|show)( me)? .*\b(files|documents|folders|directories)\b",
-    r"\bwhat (do you know|have you indexed|did you index|is indexed|'s indexed)\b",
-    r"\bwhat (file ?types|extensions|kinds? of files)\b",
-    r"\b(last|latest) index\b",
-    r"\bindex (status|health|stats|statistics)\b",
-    r"\bwhen did you (last )?(index|scan|run)\b",
-    r"\bare you (healthy|up to date)\b",
-    r"\bhow big is (your|the) (index|knowledge base)\b",
+_META_ASK = _words(
+    "please", "can you", "could you", "do you know", "tell me", "and", "so",
+) + "*"
+_META_DETERMINERS = _words(
+    "all", "of", "my", "the", "your", "indexed", "searchable", "total",
+    "pdf", "word", "docx", "markdown", "md", "text", "txt", "python", "py",
+    "code", "image", "csv", "json", "html",
+) + "*"
+_META_NOUN = _words(
+    "files", "documents", "docs", "chunks", "folders", "directories", "things",
+    "file ?types", "extensions", "(?:kinds?|types?) of files",
+)
+# What may follow the noun: only words that keep the question about the index.
+_META_TAIL = _words(
+    "are", "is", "there", "do", "did", "does", "have", "has", "been", "you", "i",
+    "we", "memex", "know", "about", "see", "search", "can", "got", "index",
+    "indexed", "in", "the", "your", "my", "knowledge base", "total", "so far",
+    "now", "right now", "currently", "please",
+) + "*"
+
+_META_RE = re.compile(
+    _META_ASK + "(?:"
+    + _words("how many", "(?:whats |what is )?the number of", "number of",
+             "what", "which", "list", "show(?: me)?")
+    + _META_DETERMINERS + _META_NOUN + _META_TAIL + "|"
+    + _words("what do you know", "what have you indexed", "what did you index",
+             "what is indexed", "whats indexed") + _META_TAIL + "|"
+    + _words("when was", "whats", "what is", "what was", "show(?: me)?") + "?"
+    + _words("the", "your") + "?"
+    + _words("(?:last|latest) index(?: run)?",
+             "index (?:status|health|stats|statistics|size)") + "|"
+    + _words("when did you (?:last )?(?:index|scan|run)") + _META_TAIL + "|"
+    + _words("are you (?:healthy|up to date)") + "|"
+    + _words("how big is (?:your|the) (?:index|knowledge base)")
+    + ")"
 )
 
-# CHITCHAT — greetings, capability, help, thanks. Kept deliberately tight so it
-# never swallows a real question.
-_GREETING_PATTERNS = (
-    r"^(hi|hey|hello|yo|sup|howdy|hiya)\b",
-    r"^good (morning|afternoon|evening|day)\b",
-    r"^how are (you|ya|u)\b",
-    r"^what'?s up\b",
-)
-_CAPABILITY_PATTERNS = (
-    r"\bwhat can you do\b",
-    r"\bwhat are you (able|capable)\b",
-    r"\b(who|what) are you\b",
-    r"\bwhat is memex\b",
-    r"\bhow (do|does) (you|memex|this) work\b",
-    r"\bhow do i (use|talk to|ask) (you|memex|this)\b",
-    r"^help\b",
-    r"\bwhat should i ask\b",
-    r"\bgive me (some )?example",
-)
-_THANKS_PATTERNS = (
-    r"^(thanks|thank you|thx|ty|cheers|nice|great|awesome|perfect|cool)\b",
-)
+
+def _normalise(query: str) -> str:
+    """Lowercase, drop punctuation, and leave exactly one space after each word."""
+    text = re.sub(r"['’]", "", query.lower())
+    return "".join(f"{word} " for word in re.sub(r"[^\w\s]", " ", text).split())
 
 
-def _matches_any(text: str, patterns) -> bool:
-    return any(re.search(p, text) for p in patterns)
+def _without_opener(text: str) -> str:
+    """Drop a polite lead-in: "hi there, what can you do" → "what can you do"."""
+    opener = _OPENER_RE.match(text)
+    return text[opener.end():] if opener else text
+
+
+def _chitchat_kind(query: str) -> str | None:
+    """'thanks' | 'greeting' | 'capability' when the whole message is small talk."""
+    text = _normalise(query)
+    rest = _without_opener(text)
+    if _CAPABILITY_RE.fullmatch(rest):
+        return "capability"
+    if _THANKS_RE.fullmatch(text) and re.search(rf"\b{_PRAISE}", text):
+        return "thanks"
+    if _HOW_ARE_YOU_RE.fullmatch(rest):
+        return "greeting"
+    if text and not rest and re.search(rf"\b{_GREETING}", text):
+        return "greeting"
+    return None
 
 
 def classify_intent(query: str) -> QueryIntent:
@@ -86,25 +158,13 @@ def classify_intent(query: str) -> QueryIntent:
     Deterministically classify a query. Rule-based on purpose: it's fast, free,
     predictable, and easy to extend — no extra LLM round-trip just to route.
 
-    Ordering matters: greeting/capability first (they're short and unambiguous),
-    then meta, then default to CONTENT (retrieval is the safe fallback for
-    anything we're unsure about).
+    Anything that isn't entirely small talk or entirely about the index is
+    CONTENT: retrieval is the safe fallback whenever we're unsure.
     """
-    q = f" {query.strip().lower()} "
-
-    # 1. Greetings / capability / thanks
-    if _matches_any(q.strip(), _GREETING_PATTERNS):
+    if _chitchat_kind(query):
         return QueryIntent.CHITCHAT
-    if _matches_any(q, _CAPABILITY_PATTERNS):
-        return QueryIntent.CHITCHAT
-    if _matches_any(q.strip(), _THANKS_PATTERNS):
-        return QueryIntent.CHITCHAT
-
-    # 2. Meta — but not if it's really a topical content question
-    if not any(c in q for c in _TOPIC_CONNECTORS) and _matches_any(q, _META_PATTERNS):
+    if _META_RE.fullmatch(_without_opener(_normalise(query))):
         return QueryIntent.META
-
-    # 3. Everything else goes through retrieval
     return QueryIntent.CONTENT
 
 
@@ -187,10 +247,10 @@ class ChitchatResponder:
     _THANKS_REPLY = "You're welcome! Ask me anything else about your files."
 
     def answer(self, query: str) -> SummarizerResponse:
-        q = query.strip().lower()
-        if _matches_any(q, _THANKS_PATTERNS):
+        kind = _chitchat_kind(query)
+        if kind == "thanks":
             text = self._THANKS_REPLY
-        elif _matches_any(q, _GREETING_PATTERNS) and not _matches_any(q, _CAPABILITY_PATTERNS):
+        elif kind == "greeting":
             text = self._GREETING_REPLY
         else:
             text = self._CAPABILITY_REPLY

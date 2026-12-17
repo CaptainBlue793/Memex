@@ -383,10 +383,41 @@ class TestRouter:
         "what did I write about Python decorators?",
         "summarize my notes on CycleGAN",
         "how do I run FrameSmith",
-        "what files mention transformers",     # topic connector → content, not meta
+        "what files mention transformers",     # names a topic → content, not meta
     ])
     def test_content_intent(self, q):
         assert classify_intent(q) == QueryIntent.CONTENT
+
+    @pytest.mark.parametrize("q", [
+        # Opens with a polite word, but asks something.
+        "great expectations summary",
+        "cool projects I made",
+        "nice way to explain attention?",
+        "perfect square code in my notes",
+        "Thanks! What does the second one cost?",
+        "great, what about its licence?",
+        # Opens with a greeting.
+        "Hi, what does my contract say about notice?",
+        "hello world example in my python notes",
+        "what's up with the CycleGAN loss?",
+        "how are you supposed to install FrameSmith?",
+        # Contains a "how do you work" / "help" / "examples" phrase.
+        "help me find my tax document",
+        "give me examples of decorators from my notes",
+        "how do I use this decorator?",
+        "how does this work with multiple GPUs?",
+        # Mentions files or the index, but is about what's inside them.
+        "which files import torch?",
+        "how many documents do I need for the visa?",
+        "what extensions does VS Code need?",
+        "show me the files where I wrote about Raft",
+        "what was the last index in the loop?",
+    ])
+    def test_real_question_is_never_answered_with_a_canned_reply(self, q):
+        assert classify_intent(q) == QueryIntent.CONTENT
+
+    def test_message_with_only_symbols_is_not_small_talk(self):
+        assert classify_intent("???") == QueryIntent.CONTENT
 
     @pytest.mark.parametrize("q", [
         "how many files did you index?",
@@ -395,6 +426,18 @@ class TestRouter:
         "what file types have you indexed",
         "when did you last index",
         "index status",
+        "how many files",
+        "list my pdf files",
+        "show me all your files please",
+        "Hi, how many files do you have?",
+        "can you tell me how many .md files I have?",
+        "which folders are indexed?",
+        "what have you indexed so far?",
+        "what's indexed?",
+        "what's the index status?",
+        "when was the last index?",
+        "how big is your index",
+        "are you up to date?",
     ])
     def test_meta_intent(self, q):
         assert classify_intent(q) == QueryIntent.META
@@ -406,6 +449,20 @@ class TestRouter:
         "who are you",
         "how does memex work",
         "thanks",
+        "Thank you so much!",
+        "great, thanks",
+        "ok cool",
+        "nice work",
+        "that's perfect, thanks!",
+        "good morning Memex",
+        "hi, how are you today?",
+        "what’s up?",
+        "help",
+        "help me",
+        "what is memex?",
+        "hey, what can you do?",
+        "give me some examples",
+        "what should I ask you?",
     ])
     def test_chitchat_intent(self, q):
         assert classify_intent(q) == QueryIntent.CHITCHAT
@@ -431,6 +488,17 @@ class TestRouter:
         resp = ChitchatResponder().answer("what can you do?")
         assert "Memex" in resp.text
         assert len(resp.text) > 0
+
+    @pytest.mark.parametrize("q, expected", [
+        ("thanks!", ChitchatResponder._THANKS_REPLY),
+        ("great, thanks", ChitchatResponder._THANKS_REPLY),
+        ("hi there", ChitchatResponder._GREETING_REPLY),
+        ("help", ChitchatResponder._CAPABILITY_REPLY),
+        ("hey, what can you do?", ChitchatResponder._CAPABILITY_REPLY),
+        ("cool, what can you do?", ChitchatResponder._CAPABILITY_REPLY),
+    ])
+    def test_chitchat_reply_fits_the_message(self, q, expected):
+        assert ChitchatResponder().answer(q).text == expected
 
 
 # ── Hybrid retrieval (dense + BM25 + RRF) ──
