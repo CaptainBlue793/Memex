@@ -16,6 +16,7 @@ from pathlib import Path
 
 from agents.query_agent import RetrievalFilters, RetrievedChunk
 from agents.summarizer import SummarizerResponse
+from ingestion.background import Progress
 from storage.chat_store import Chat
 from storage.manifest import Manifest
 from utils.open_file import open_file
@@ -74,8 +75,8 @@ def render_sidebar_header() -> None:
     )
 
 
-def render_index_status(stats: dict) -> None:
-    """Index stats panel in sidebar."""
+def render_index_status(stats: dict, progress: Progress) -> None:
+    """Index stats, and how far the current run is. Draws where it's called."""
     total_files  = stats.get("total_files", 0)
     total_chunks = stats.get("total_chunks", 0)
     last_run     = stats.get("last_run_at")
@@ -83,7 +84,7 @@ def render_index_status(stats: dict) -> None:
     last_indexed = stats.get("last_run_indexed", 0)
 
     # Metric cards
-    st.sidebar.markdown(
+    st.markdown(
         f"""
         <div class="memex-section">Index</div>
         <div class="memex-metric-row">
@@ -100,17 +101,29 @@ def render_index_status(stats: dict) -> None:
         unsafe_allow_html=True,
     )
 
+    if progress.running:
+        if progress.total:
+            st.progress(progress.done / progress.total)
+            line = f"Reading files · {progress.done:,} of {progress.total:,}"
+        else:
+            line = "Looking for files…"
+        st.markdown(f'<div class="memex-meta-line">{line}</div>', unsafe_allow_html=True)
+        return
+
     # Last run status
     if last_run:
         readable = last_run[:19].replace("T", " ")
         pill_class = {
             "completed": "memex-status-ok",
             "running":   "memex-status-busy",
+            "interrupted": "memex-status-busy",
             "failed":    "memex-status-err",
         }.get(last_status, "memex-status-err")
-        icon = {"completed": "●", "running": "◌", "failed": "✕"}.get(last_status, "?")
+        icon = {
+            "completed": "●", "running": "◌", "interrupted": "◌", "failed": "✕",
+        }.get(last_status, "?")
 
-        st.sidebar.markdown(
+        st.markdown(
             f"""
             <span class="memex-status {pill_class}">{icon} {last_status}</span>
             <div class="memex-meta-line">{readable} · {last_indexed} files</div>
@@ -118,7 +131,7 @@ def render_index_status(stats: dict) -> None:
             unsafe_allow_html=True,
         )
     else:
-        st.sidebar.markdown(
+        st.markdown(
             '<div class="memex-meta-line">No index run yet</div>',
             unsafe_allow_html=True,
         )
@@ -470,7 +483,7 @@ def render_empty_state() -> None:
         <div class="memex-empty">
             <div class="memex-empty-title">Ask anything about your files</div>
             <div class="memex-empty-sub">
-                Memex has indexed your documents, notes, and code.<br/>
+                Memex answers from your own documents, notes, and code.<br/>
                 Your entire knowledge base is one question away.
             </div>
         </div>
@@ -494,8 +507,8 @@ def render_empty_state() -> None:
 
 def render_indexing_banner() -> None:
     st.info(
-        "Memex is indexing your files in the background. "
-        "Answers may be incomplete until indexing finishes.",
+        "Memex is still reading your files, newest first. You can ask questions now, "
+        "but answers may miss files it hasn't reached yet. Progress is in the sidebar.",
         icon="⏳",
     )
 

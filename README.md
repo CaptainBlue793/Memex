@@ -10,7 +10,7 @@ A local-first RAG system that indexes your documents and answers questions from 
 with citations, and without sending a single byte to the cloud.
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 493 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 527 tests passing
 </sub>
 
 </div>
@@ -61,6 +61,11 @@ flowchart LR
 It prunes 41 junk directories (`AppData`, `node_modules`, `.git`, …), refuses to traverse
 credential stores, skips junctions so reparse loops can't hang the scan, and leaves
 cloud-only OneDrive placeholders alone rather than silently forcing a download.
+
+Indexing runs **in the background**, with its progress in the sidebar, so you can ask questions
+while it's still reading. Text comes before images (OCR is far slower) and newest files first, and
+it pauses while an answer is being written. Closing Memex part-way is safe: the next start carries
+on, and redoes any file that was only half saved.
 
 **2 · Parse & chunk** — PDFs (`pdfminer.six`), Word docs (`python-docx`), and 22 plain-text
 and code formats, split into ~800-character overlapping chunks on natural boundaries.
@@ -139,10 +144,10 @@ flowchart TD
     A -->|no| SET[Setup<br/>starts on the models in use]
     A -->|yes| B{Index launched<br/>before?}
     B -->|no| RDY[Ready to index<br/>waits for your click]
-    B -->|yes| UPD[Catch up on changed files]
+    B -->|yes| UPD[Chat opens<br/>index catches up in the background]
     SET -->|Launch Index| UPD
     RDY -->|Launch Index| UPD
-    UPD --> CHAT[Chat, with the watcher running]
+    UPD --> CHAT[Up to date, with the watcher running]
     CHAT -->|Change models| SET
 ```
 
@@ -308,7 +313,8 @@ streamlit run ui/app.py   # or skip the checks
 ```
 
 Open <http://localhost:8501>, pick your models, and click **Launch Index**. The first index
-takes a while; after that it's incremental and the watcher keeps it current. Memex remembers
+takes a while, but you can ask questions meanwhile; after that it's incremental and the watcher
+keeps it current. Memex remembers
 your models, so later visits open straight into the chat; use **Change models** to switch.
 
 ### Configuration
@@ -335,12 +341,12 @@ Two `llm` settings in `config.yaml` decide how fast answers are:
 ## Project layout
 
 ```
-ingestion/    watcher · parser · ocr · chunker · embedder
+ingestion/    watcher · background · parser · ocr · chunker · embedder
 storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · chat_store · schema.sql
 agents/       router · file_finder · query_agent · reranker · summarizer · ollama_llm · memory_updater · graph
 ui/           Streamlit app · analytics · model setup · components · styles
 eval/         harness · golden set · corpus (23 docs) · CLI runner
-tests/        493 unit tests
+tests/        527 unit tests
 config.yaml   all configuration
 main.py       entry point (pre-flight checks → launches UI)
 ```
@@ -351,7 +357,7 @@ main.py       entry point (pre-flight checks → launches UI)
 pytest tests/ -q
 ```
 
-493 tests, 1–2 minutes. Your real index is never touched — the vector store, manifest, and
+527 tests, about 2 minutes. Your real index is never touched — the vector store, manifest, and
 eval harness all run against temporary directories, and the watcher's event handlers are
 driven with synthetic events against fakes. The embedder tests load the real embedding
 model, so the first run needs it present in the HuggingFace cache (or a network connection
@@ -399,7 +405,7 @@ to fetch it).
 - [x] Search by file name
 - [x] Click a source to open the file
 - [x] Save chats between visits
-- [ ] Index in the background, with progress
+- [x] Index in the background, with progress
 - [ ] PowerPoint, Excel and notebooks
 
 ## Known limitations
@@ -408,7 +414,8 @@ to fetch it).
   budget_2024.pdf" searches the text inside files. Only supported file types are known at all.
 - **An answer is saved once it's finished.** Refreshing or switching chats while it's still being
   written loses that question and answer.
-- **The first index blocks the UI** until it finishes.
+- **During the first index, answers only cover what's been read so far.** A notice says so until
+  it's done.
 - **Summaries cover the 8 best passages**, not a whole long document.
 - **"List my PDFs" gives totals**, not the files themselves.
 - **Some folder names are always skipped**: `data`, `env`, `tmp`, `Temp` and others under

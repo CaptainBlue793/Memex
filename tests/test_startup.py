@@ -8,6 +8,8 @@
 # ─────────────────────────────────────────
 
 import os
+import threading
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -31,6 +33,7 @@ def machine(tmp_path):
     vector_store = MagicMock()
     vector_store.count.return_value = 0
     vector_store.ensure_dimension.return_value = False
+    vector_store.current_dimension.return_value = 1024
     state = MagicMock(ollama_running=True, installed=list(INSTALLED))
 
     st.cache_resource.clear()
@@ -40,9 +43,10 @@ def machine(tmp_path):
         patch("utils.logger.setup_logger"),
         patch("storage.manifest._default_db_path", lambda: db),
         patch("storage.vector_store.VectorStore", return_value=vector_store),
-        patch("ingestion.embedder.Embedder"),
+        patch("ingestion.embedder.Embedder",
+              side_effect=lambda: MagicMock(embedding_dim=1024)),
         patch("agents.graph.MemexGraph") as graph,
-        patch("ingestion.watcher.start_watcher"),
+        patch("ingestion.watcher.start_watcher") as start_watcher,
         patch("ingestion.watcher.run_full_index") as run_index,
         patch("ui.model_setup.save_model_config") as save,
         patch.object(OllamaManager, "is_ollama_running", lambda self: state.ollama_running),
@@ -53,7 +57,8 @@ def machine(tmp_path):
         os.environ.pop("OLLAMA_MODEL", None)
         os.environ.pop("EMBED_MODEL", None)
         state.db, state.run_index, state.save = db, run_index, save
-        state.graph = graph.return_value
+        state.graph, state.start_watcher = graph.return_value, start_watcher
+        state.vector_store = vector_store
         yield state
     st.cache_resource.clear()
     st.cache_data.clear()
@@ -245,3 +250,92 @@ def test_answer_is_still_shown_when_it_cannot_be_saved(chatting):
         assert "saved" in app.warning[0].value
     _ask(app, "two")
     assert not app.warning
+
+
+# ── Indexing in the background ─────────────
+
+@pytest.fixture
+def slow_index(chatting):
+    """Indexing that reports 40 of 100 files, then waits for `release()`."""
+    gate = threading.Event()
+
+    def _run(*args, on_progress, **kwargs):
+        on_progress(40, 100)
+        gate.wait(20)
+
+    chatting.run_index.side_effect = _run
+    chatting.release = gate.set
+    yield chatting
+    gate.set()
+
+
+def _wait_for(condition):
+    deadline = time.time() + 20
+    while not condition():
+        assert time.time() < deadline, "timed out"
+        time.sleep(0.02)
+
+
+def _sidebar_text(app) -> str:
+    return " ".join(m.value for m in app.sidebar.markdown)
+
+
+def _banner(app) -> bool:
+    return any("still reading your files" in i.value for i in app.info)
+
+
+def test_can_chat_while_files_are_being_read(slow_index):
+    app = _open()
+    _ask(app, "one")
+    assert _conversation(app) == ["one", "Answer to one"]
+    assert "40 of 100" in _sidebar_text(app)
+    slow_index.release()
+
+
+def test_incomplete_index_is_pointed_out_only_the_first_time(slow_index):
+    app = _open()                       # finished before: this is only a catch-up
+    assert not _banner(app)
+    with Manifest(db_path=slow_index.db)._conn() as conn:
+        conn.execute("UPDATE index_runs SET status = 'interrupted'")
+    assert _banner(app.run())
+    slow_index.release()
+
+
+def test_reindex_button_runs_in_the_background(chatting):
+    app = _open()
+    _wait_for(lambda: chatting.run_index.call_count == 1)
+    _wait_for(lambda: not _button(app.run(), "Re-index").disabled)
+    _button(app, "Re-index").click().run()
+    assert not app.exception
+    _wait_for(lambda: chatting.run_index.call_count == 2)
+    assert chatting.run_index.call_args.kwargs["force"] is True
+
+
+def test_reindex_is_not_offered_while_running(slow_index):
+    app = _open()
+    assert _button(app, "Re-index").disabled
+    slow_index.release()
+
+
+def test_second_tab_does_not_index_again(chatting):
+    _open()
+    _open()
+    time.sleep(0.2)
+    chatting.run_index.assert_called_once()
+
+
+def test_changing_the_search_model_stops_the_old_indexing_first(chatting):
+    """Two search models writing to one index would make it useless."""
+    _open()
+    _wait_for(lambda: chatting.run_index.call_count == 1)
+    _save_choice(embed="all-mpnet-base-v2")
+    _open()
+    _wait_for(lambda: chatting.run_index.call_count == 2)
+    old, new = [call.kwargs["stopped"] for call in chatting.start_watcher.call_args_list]
+    assert old.is_set() and not new.is_set()
+
+
+def test_emptied_vector_store_means_reading_everything_again(chatting):
+    chatting.vector_store.current_dimension.return_value = None
+    _open()
+    assert not Manifest(db_path=chatting.db).index_complete()

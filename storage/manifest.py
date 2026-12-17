@@ -230,12 +230,16 @@ class Manifest:
         chroma_ids: list[str],
         char_counts: list[int],
         texts: list[str] | None = None,
+        file_hash: str | None = None,
     ) -> None:
         """
         Record chunk metadata for a file after embedding, and (if `texts` is
         given) index the chunk text for keyword/BM25 search.
 
         Clears the file's existing chunks + FTS rows first (handles re-indexing).
+
+        `file_hash`, if given, marks the file as done in the same transaction, so
+        a file can't end up marked as done without its chunks.
         """
         now = self._now()
         records = [
@@ -263,6 +267,8 @@ class Manifest:
                     "INSERT INTO chunks_fts (chroma_id, text) VALUES (?, ?)",
                     list(zip(chroma_ids, texts)),
                 )
+            if file_hash is not None:
+                conn.execute("UPDATE files SET file_hash = ? WHERE id = ?", (file_hash, file_id))
         log.debug(f"Saved {len(chroma_ids)} chunk records for file_id={file_id}")
 
     def keyword_search(self, query: str, top_k: int) -> list[tuple[str, float]]:
@@ -301,11 +307,28 @@ class Manifest:
             ).fetchall()
         return [row["chroma_id"] for row in rows]
 
+    def all_chroma_ids(self) -> set[str]:
+        """The ChromaDB ids of every recorded chunk."""
+        with self._conn() as conn:
+            rows = conn.execute("SELECT chroma_id FROM chunks").fetchall()
+        return {row["chroma_id"] for row in rows}
+
+    def redo_files_of(self, chroma_ids: list[str]) -> None:
+        """Count the files these chunks belong to as changed, so they're indexed again."""
+        with self._conn() as conn:
+            conn.executemany(
+                "UPDATE files SET file_hash = '' "
+                "WHERE id = (SELECT file_id FROM chunks WHERE chroma_id = ?)",
+                [(chroma_id,) for chroma_id in chroma_ids],
+            )
+
     # ── Index run tracking ─────────────────
 
     def start_run(self, trigger: str = "startup") -> int:
         """Record the start of an indexing run. Returns the run id."""
         with self._conn() as conn:
+            # Only one run goes at a time, so this one was cut off by closing Memex.
+            conn.execute("UPDATE index_runs SET status = 'interrupted' WHERE status = 'running'")
             cursor = conn.execute(
                 """
                 INSERT INTO index_runs (started_at, trigger, status)
@@ -354,6 +377,21 @@ class Manifest:
             f"scanned={files_scanned} indexed={files_indexed} "
             f"skipped={files_skipped} failed={files_failed}"
         )
+
+    def index_complete(self) -> bool:
+        """Whether every file has been read at least once since the index was last emptied."""
+        with self._conn() as conn:
+            row = conn.execute("SELECT 1 FROM index_runs WHERE status = 'completed'").fetchone()
+        return row is not None
+
+    def forget_vectors(self) -> None:
+        """
+        Note that the vector store has been emptied: every file with text counts as
+        changed, so it's embedded again even if that takes several runs.
+        """
+        with self._conn() as conn:
+            conn.execute("UPDATE files SET file_hash = '' WHERE chunk_count > 0")
+            conn.execute("UPDATE index_runs SET status = 'outdated' WHERE status = 'completed'")
 
     # ── Stats ──────────────────────────────
 

@@ -6,6 +6,7 @@
 
 import os
 from pathlib import Path
+from threading import Event, Lock
 
 import numpy as np
 import yaml
@@ -35,6 +36,10 @@ def _load_config() -> dict:
         cfg["model"] = env_model
 
     return cfg
+
+
+# Batches embedded before letting a waiting question go first (about half a second).
+_BATCHES_PER_TURN = 8
 
 
 class Embedder:
@@ -74,10 +79,21 @@ class Embedder:
             model_kwargs={"torch_dtype": dtype_for(self.device)},
         )
 
+        self._init_sharing()
+
         log.info(
             f"Embedder ready — model={self.model_name} "
             f"dim={self._model.get_sentence_embedding_dimension()}"
         )
+
+    def _init_sharing(self) -> None:
+        """
+        Files are indexed while questions are asked, and the model can only be
+        used by one thread at a time. Questions go first.
+        """
+        self._model_lock = Lock()
+        self._no_question = Event()
+        self._no_question.set()
 
     # ── Public API ─────────────────────────
 
@@ -99,7 +115,12 @@ class Embedder:
 
         texts = [chunk.text for chunk in chunks]
 
-        result: list[list[float]] = self._encode(texts).tolist()
+        result: list[list[float]] = []
+        step = self.batch_size * _BATCHES_PER_TURN
+        for start in range(0, len(texts), step):
+            self._no_question.wait()
+            with self._model_lock:
+                result.extend(self._encode(texts[start:start + step]).tolist())
 
         dim = len(result[0]) if result else 0
         log.debug(f"Embedded {len(chunks)} chunks → dim={dim}")
@@ -121,7 +142,12 @@ class Embedder:
         if not query or not query.strip():
             raise ValueError("Query string cannot be empty")
 
-        result: list[float] = self._encode([query.strip()])[0].tolist()
+        self._no_question.clear()
+        try:
+            with self._model_lock:
+                result: list[float] = self._encode([query.strip()])[0].tolist()
+        finally:
+            self._no_question.set()
 
         log.debug(f"Embedded query ({len(query)} chars) → dim={len(result)}")
         return result

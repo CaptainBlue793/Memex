@@ -6,6 +6,7 @@
 from pathlib import Path
 import os
 import sys
+import threading
 import time
 
 # Add parent directory to path for imports when running directly
@@ -34,15 +35,16 @@ from ui.components import (
     render_source_chips,
     render_source_chunks,
     render_empty_state,
+    render_indexing_banner,
 )
 from agents.graph import MemexGraph
 from agents.query_agent import RetrievalFilters
 from agents.router import QueryIntent
 from agents.summarizer import SummarizerResponse
 from agents.memory_updater import MemoryUpdater
+from ingestion.background import BackgroundIndexer
 from ingestion.chunker import Chunker
 from ingestion.embedder import Embedder
-from ingestion.watcher import run_full_index, start_watcher
 from storage.chat_store import ChatStore
 from storage.manifest import Manifest
 from storage.vector_store import VectorStore
@@ -94,7 +96,9 @@ inject_css()
 
 # ── Resource initialisation ─────────────────────────────────────────
 
-@st.cache_resource(show_spinner="Loading Memex…")
+# One entry: keeping the previous models loaded too would fill the GPU, and the
+# old vector store object stops working once another search model has emptied it.
+@st.cache_resource(show_spinner="Loading Memex…", max_entries=1)
 def init_resources(llm_model: str | None = None, embed_model: str | None = None):
     if llm_model:
         os.environ["OLLAMA_MODEL"] = llm_model
@@ -114,21 +118,38 @@ def init_resources(llm_model: str | None = None, embed_model: str | None = None)
                 chunker=chunker, embedder=embedder, graph=graph, chats=chats)
 
 
-# `embed_model` is a real (hashable) cache key so this re-runs when the user
-# switches embedding models. The underscore-prefixed args are excluded from the
-# key by Streamlit; without `embed_model` the result would be cached once and
-# never rebuilt, leaving the watcher on a stale embedder.
-@st.cache_resource(show_spinner="Indexing your files…")
-def init_index(embed_model, _manifest, _vector_store, _chunker, _embedder):
-    # If the embedding model changed to a different vector size, wipe the old
-    # vectors and force a full re-embed (hash-unchanged files would otherwise be
-    # skipped and left without vectors).
-    was_reset = _vector_store.ensure_dimension(_embedder.embedding_dim)
-    counters = run_full_index(
-        _manifest, _vector_store, _chunker, _embedder, force=was_reset
-    )
-    log.info(f"Index complete: {counters}")
-    return start_watcher(_manifest, _vector_store, _chunker, _embedder)
+@st.cache_resource(show_spinner=False)
+def _index_slot() -> dict:
+    """Holds the one BackgroundIndexer that all browser tabs share."""
+    return {"lock": threading.Lock(), "indexer": None}
+
+
+def start_indexing(
+    manifest: Manifest, vector_store: VectorStore, chunker: Chunker, embedder: Embedder
+) -> None:
+    """Start catching up with the watched folders, unless that's already under way."""
+    slot = _index_slot()
+    with slot["lock"]:
+        current = slot["indexer"]
+        if current is not None:
+            if current.embedder is embedder:
+                return
+            # The models were changed. Two search models must never write to the
+            # same index, so the old one has to be done before the new one starts.
+            with st.spinner("Finishing the current file…"):
+                current.stop()
+
+        # Empty after a reset or a deleted folder, or built by a model with
+        # another vector size. Noted before the reset, so that being closed
+        # in between costs time rather than leaving files unsearchable.
+        if vector_store.current_dimension() != embedder.embedding_dim:
+            manifest.forget_vectors()
+        vector_store.ensure_dimension(embedder.embedding_dim)
+
+        indexer = BackgroundIndexer(manifest, vector_store, chunker, embedder)
+        indexer.watch()
+        indexer.start()
+        slot["indexer"] = indexer
 
 
 # ── Session state ────────────────────────────────────────────────────
@@ -187,12 +208,33 @@ def _delete_chat(chats: ChatStore, chat_id: int) -> None:
 
 # ── Sidebar ──────────────────────────────────────────────────────────
 
+def _render_index_panel(
+    manifest: Manifest, vector_store: VectorStore, indexer: BackgroundIndexer
+) -> None:
+    """Index stats that keep themselves up to date while files are being read."""
+    was_running = indexer.progress.running
+
+    # Streamlit holds these refreshes back while an answer is being written.
+    @st.experimental_fragment(run_every=2.0 if was_running else None)
+    def _panel():
+        progress = indexer.progress
+        if was_running and not progress.running:
+            st.rerun()      # finished: redraw the page once and stop refreshing
+        stats = manifest.stats()
+        stats["vector_chunks"] = vector_store.count()
+        render_index_status(stats, progress)
+
+    with st.sidebar:
+        _panel()
+
+
 def _render_sidebar(
     manifest: Manifest,
     vector_store: VectorStore,
     chunker: Chunker,
     embedder: Embedder,
     chats: ChatStore,
+    indexer: BackgroundIndexer,
 ) -> RetrievalFilters:
     """
     Draw the sidebar; returns the retrieval filters the user has selected.
@@ -217,7 +259,7 @@ def _render_sidebar(
         st.session_state["llm_selected"] = False
         st.session_state["embedding_selected"] = False
         # Force re-indexing after a model switch — otherwise this session's
-        # `indexing_done` flag stays True and init_index never re-runs with the
+        # `indexing_done` flag stays True and start_indexing never runs with the
         # newly selected embedder.
         st.session_state["indexing_done"] = False
         st.rerun()
@@ -244,8 +286,7 @@ def _render_sidebar(
     # Index stats
     stats = manifest.stats()
     if ui_cfg.get("show_index_status", True):
-        stats["vector_chunks"] = vector_store.count()
-        render_index_status(stats)
+        _render_index_panel(manifest, vector_store, indexer)
 
     # Retrieval filters — file count doubles as the facet cache key
     filters = (
@@ -259,16 +300,12 @@ def _render_sidebar(
         unsafe_allow_html=True,
     )
 
-    if st.sidebar.button("↺  Re-index files"):
-        with st.spinner("Re-indexing…"):
-            updater = MemoryUpdater(
-                manifest=manifest,
-                vector_store=vector_store,
-                chunker=chunker,
-                embedder=embedder,
-            )
-            r = updater.reindex_all(force=True)
-        st.sidebar.success(f"{r['indexed']} indexed · {r['failed']} failed")
+    st.sidebar.button(
+        "↺  Re-index files",
+        disabled=indexer.progress.running,
+        on_click=indexer.start,
+        kwargs={"force": True, "trigger": "manual"},
+    )
 
     if st.sidebar.button("◎  Health check"):
         updater = MemoryUpdater(
@@ -348,11 +385,15 @@ def _render_chat(
     graph: MemexGraph,
     manifest: Manifest,
     chats: ChatStore,
+    indexer: BackgroundIndexer,
     filters: RetrievalFilters,
     model: str,
 ):
     max_hist    = ui_cfg.get("max_chat_history", 50)
     show_chunks = ui_cfg.get("show_source_chunks", True)
+
+    if indexer.progress.running and not manifest.index_complete():
+        render_indexing_banner()
 
     if not st.session_state.messages:
         render_empty_state()
@@ -396,7 +437,9 @@ def _render_chat(
                 yield token
 
         with st.chat_message("assistant"):
-            answer_text = st.write_stream(_timed_tokens())
+            # Indexing waits, so it doesn't slow the answer down.
+            with indexer.paused():
+                answer_text = st.write_stream(_timed_tokens())
             elapsed = time.perf_counter() - started
             files = graph.last_files
             chunks = graph.last_chunks
@@ -465,8 +508,8 @@ def main():
                 <div class="memex-empty-sub">
                     Memex will read your watched folders and build the search
                     index with <b>{llm_model}</b> and <b>{embed_model}</b>.<br/>
-                    The first run takes a while; after that it stays up to date
-                    on its own.
+                    The first run takes a while, but you can ask questions
+                    meanwhile. After that it stays up to date on its own.
                 </div>
             </div>
             """,
@@ -490,15 +533,16 @@ def main():
     chats:        ChatStore    = resources["chats"]         # type: ignore[assignment]
 
     if not st.session_state.indexing_done:
-        init_index(embed_model, manifest, vector_store, chunker, embedder)
+        start_indexing(manifest, vector_store, chunker, embedder)
         st.session_state.indexing_done = True
+    indexer: BackgroundIndexer = _index_slot()["indexer"]
 
     # A refresh or restart starts a new session: pick up the latest chat again.
     if "chat_id" not in st.session_state:
         saved = chats.chats()
         _open_chat(chats, saved[0].id if saved else None)
 
-    filters = _render_sidebar(manifest, vector_store, chunker, embedder, chats)
+    filters = _render_sidebar(manifest, vector_store, chunker, embedder, chats, indexer)
 
     if st.session_state.get("view") == "Analytics":
         render_analytics(manifest, vector_store)
@@ -518,7 +562,7 @@ def main():
         unsafe_allow_html=True,
     )
 
-    _render_chat(graph, manifest, chats, filters, llm_model)
+    _render_chat(graph, manifest, chats, indexer, filters, llm_model)
 
 
 if __name__ == "__main__":

@@ -208,6 +208,10 @@ class VectorStore:
             f"Removed {len(chroma_ids)} chunks for {file_name}"
         )
 
+    def all_ids(self) -> set[str]:
+        """The ids of every stored chunk."""
+        return set(self._collection.get(include=[])["ids"])
+
     # ── Stats ──────────────────────────────
 
     def count(self) -> int:

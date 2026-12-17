@@ -7,10 +7,12 @@
 # ─────────────────────────────────────────
 
 import fnmatch
+import functools
 import os
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from threading import Timer, Lock
+from threading import Event, Lock, RLock, Timer
 
 import yaml
 from watchdog.events import FileSystemEventHandler, FileSystemEvent
@@ -23,7 +25,7 @@ from ingestion.embedder import Embedder
 from storage.manifest import Manifest
 from storage.vector_store import VectorStore
 from utils.file_hash import hash_file
-from utils.file_types import is_supported
+from utils.file_types import ParserStrategy, get_parser_strategy, is_supported
 from utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -173,6 +175,21 @@ def _iter_index_files(root: Path, globs: list[str], dir_names: set[str]):
 
 # ── Core indexing function ─────────────────
 
+# Held while a file is added to or removed from the index. The full scan and the
+# watcher run in different threads; indexing the same file in both at once would
+# store it twice.
+INDEX_LOCK = RLock()
+
+
+def _one_at_a_time(function):
+    @functools.wraps(function)
+    def locked(*args, **kwargs):
+        with INDEX_LOCK:
+            return function(*args, **kwargs)
+    return locked
+
+
+@_one_at_a_time
 def index_file(
     file_path: str | Path,
     manifest: Manifest,
@@ -270,10 +287,11 @@ def index_file(
             metadatas=metadatas,
         )
 
-        # 10. Update the manifest to point at the new vectors.
+        # 10. Update the manifest to point at the new vectors. The hash, which
+        #     marks the file as done, is only set along with its chunks.
         file_id = manifest.upsert_file(
             file_path=path,
-            file_hash=file_hash,
+            file_hash="",
             file_size_bytes=path.stat().st_size,
             extension=extension,
             chunk_count=len(chunks),
@@ -285,6 +303,7 @@ def index_file(
             chroma_ids=chroma_ids,
             char_counts=char_counts,
             texts=documents,   # populates the FTS/BM25 keyword index
+            file_hash=file_hash,
         )
 
         # 11. Now that the manifest is consistent, delete the old vectors.
@@ -320,16 +339,19 @@ def _record_without_text(
     old_ids = manifest.get_chroma_ids(path)
     file_id = manifest.upsert_file(
         file_path=path,
-        file_hash=file_hash,
+        file_hash="",
         file_size_bytes=path.stat().st_size,
         extension=path.suffix.lower(),
         chunk_count=0,
     )
-    manifest.upsert_chunks(file_id=file_id, chroma_ids=[], char_counts=[], texts=[])
+    manifest.upsert_chunks(
+        file_id=file_id, chroma_ids=[], char_counts=[], texts=[], file_hash=file_hash
+    )
     if old_ids:
         vector_store.delete(old_ids)
 
 
+@_one_at_a_time
 def remove_file(
     file_path: str | Path,
     manifest: Manifest,
@@ -360,7 +382,42 @@ def remove_file(
     log.info(f"Removed from index: {path.name}")
 
 
+# ChromaDB limits how many ids one call may delete.
+_DELETE_BATCH = 1000
+
+
+@_one_at_a_time
+def _repair(manifest: Manifest, vector_store: VectorStore) -> None:
+    """
+    Make the manifest and the vector store agree. Closing Memex in the middle of
+    a file can leave a difference, because they can't share a transaction.
+
+    Files with missing vectors are indexed again. Vectors the manifest doesn't
+    know are deleted: nothing else would ever remove them, so their text would
+    keep turning up in answers even after the file is gone.
+    """
+    stored, recorded = vector_store.all_ids(), manifest.all_chroma_ids()
+    manifest.redo_files_of(list(recorded - stored))
+    orphans = list(stored - recorded)
+    for start in range(0, len(orphans), _DELETE_BATCH):
+        vector_store.delete(orphans[start:start + _DELETE_BATCH])
+    if orphans:
+        log.info(f"Removed {len(orphans)} leftover chunk(s) of an interrupted run")
+
+
 # ── Full index scan ────────────────────────
+
+def _most_useful_first(path: Path) -> tuple[bool, float]:
+    """
+    Sort key: text before images, newest first. Reading an image takes far longer
+    than reading a note, and questions can be asked while the scan is running.
+    """
+    try:
+        modified = path.stat().st_mtime
+    except OSError:
+        modified = 0.0
+    return get_parser_strategy(path) is ParserStrategy.IMAGE, -modified
+
 
 def run_full_index(
     manifest: Manifest,
@@ -368,6 +425,9 @@ def run_full_index(
     chunker: Chunker,
     embedder: Embedder,
     force: bool = False,
+    trigger: str = "startup",
+    on_progress: Callable[[int, int], None] = lambda done, total: None,
+    should_stop: Callable[[], bool] = lambda: False,
 ) -> dict:
     """
     Scan all watched directories and index new or changed files.
@@ -376,19 +436,64 @@ def run_full_index(
     Removes manifest entries for files that no longer exist on disk.
 
     Args:
-        force: If True, re-embed every file even if its hash is unchanged.
-               Required after the vector store has been reset (e.g. because the
-               embedding model changed) — otherwise hash-unchanged files would
-               be skipped and left with no vectors.
+        force:       If True, re-embed every file even if its hash is unchanged.
+        trigger:     What started the run, for the run history.
+        on_progress: Called with (files done, files in total).
+        should_stop: Asked before every file. A stopped run keeps what it has
+                     done; the next one skips those files and does the rest.
 
     Returns:
         Dict with counts: scanned, indexed, empty, skipped, failed.
     """
+    counters = {"scanned": 0, "indexed": 0, "empty": 0, "skipped": 0, "failed": 0}
+    run_id = manifest.start_run(trigger=trigger)
+    status = "failed"
+    try:
+        finished = _scan(
+            manifest, vector_store, chunker, embedder, force, on_progress, should_stop, counters
+        )
+        status = "completed" if finished else "interrupted"
+    finally:
+        # The run table has no "empty" column; a file with no text produced nothing
+        # to search, so it's recorded alongside the skips rather than as a failure.
+        manifest.complete_run(
+            run_id=run_id,
+            files_scanned=counters["scanned"],
+            files_indexed=counters["indexed"],
+            files_skipped=counters["skipped"] + counters["empty"],
+            files_failed=counters["failed"],
+            status=status,
+        )
+
+    log.info(
+        f"Full index {status} — "
+        f"scanned={counters['scanned']} "
+        f"indexed={counters['indexed']} "
+        f"empty={counters['empty']} "
+        f"skipped={counters['skipped']} "
+        f"failed={counters['failed']}"
+    )
+    return counters
+
+
+def _scan(
+    manifest: Manifest,
+    vector_store: VectorStore,
+    chunker: Chunker,
+    embedder: Embedder,
+    force: bool,
+    on_progress: Callable[[int, int], None],
+    should_stop: Callable[[], bool],
+    counters: dict[str, int],
+) -> bool:
+    """The work of `run_full_index`. False if it was stopped part-way."""
     cfg = _load_config()
     watch_dirs = _watch_dirs(cfg)
+    _repair(manifest, vector_store)
 
-    counters = {"scanned": 0, "indexed": 0, "empty": 0, "skipped": 0, "failed": 0}
-    run_id = manifest.start_run(trigger="startup")
+    # Taken before the folders are listed: the watcher may index a new file while
+    # the scan runs, and that file mustn't look stale for missing from the list.
+    indexed_before = set(manifest.all_indexed_paths())
 
     # Load exclusion rules (file globs + directory names pruned during the walk)
     exclude_globs, exclude_dir_names = get_exclusions(cfg)
@@ -406,60 +511,52 @@ def run_full_index(
 
         scanned_roots.append(str(dir_path))
         for path in _iter_index_files(dir_path, exclude_globs, exclude_dir_names):
+            if should_stop():
+                return False
             all_files.append(path)
 
     log.info(f"Full index scan: {len(all_files)} supported files found")
+    all_files.sort(key=_most_useful_first)
+    on_progress(0, len(all_files))
 
-    for file_path in all_files:
+    for done, file_path in enumerate(all_files, start=1):
+        if should_stop():
+            return False
         counters["scanned"] += 1
-        status = index_file(
-            file_path,
-            manifest,
-            vector_store,
-            chunker,
-            embedder,
-            force=force,
-        )
+        if not file_path.exists():
+            status = "skipped"      # deleted since it was listed, not a failure
+        else:
+            status = index_file(
+                file_path,
+                manifest,
+                vector_store,
+                chunker,
+                embedder,
+                force=force,
+            )
         if status in counters:
             counters[status] += 1
+        on_progress(done, len(all_files))
 
-    # Prune stale manifest entries (files deleted since last run) — but ONLY
-    # for entries that live under a root we successfully scanned this run.
-    # Otherwise a temporarily-unavailable root would wipe its whole index.
-    indexed_paths = set(manifest.all_indexed_paths())
-    disk_paths = {str(p) for p in all_files}
-    stale = indexed_paths - disk_paths
-    for stale_path in stale:
-        under_scanned_root = any(
+    # Prune stale manifest entries: files that weren't listed (deleted or excluded
+    # since the last run), and files deleted while this run was going on. But ONLY
+    # for entries that live under a root we scanned this run and that is still
+    # there. Otherwise a temporarily-unavailable root would wipe its whole index.
+    unlisted = indexed_before - {str(p) for p in all_files}
+    available_roots = [root for root in scanned_roots if Path(root).exists()]
+    for stale_path in manifest.all_indexed_paths():
+        if stale_path not in unlisted and Path(stale_path).exists():
+            continue
+        under_available_root = any(
             stale_path == root or stale_path.startswith(root + os.sep)
-            for root in scanned_roots
+            for root in available_roots
         )
-        if not under_scanned_root:
-            log.debug(f"Skipping prune (root not scanned this run): {stale_path}")
+        if not under_available_root:
+            log.debug(f"Skipping prune (root not scanned or gone): {stale_path}")
             continue
         remove_file(stale_path, manifest, vector_store)
         log.info(f"Pruned stale entry: {Path(stale_path).name}")
-
-    # The run table has no "empty" column; a file with no text produced nothing
-    # to search, so it's recorded alongside the skips rather than as a failure.
-    manifest.complete_run(
-        run_id=run_id,
-        files_scanned=counters["scanned"],
-        files_indexed=counters["indexed"],
-        files_skipped=counters["skipped"] + counters["empty"],
-        files_failed=counters["failed"],
-        status="completed",
-    )
-
-    log.info(
-        f"Full index complete — "
-        f"scanned={counters['scanned']} "
-        f"indexed={counters['indexed']} "
-        f"empty={counters['empty']} "
-        f"skipped={counters['skipped']} "
-        f"failed={counters['failed']}"
-    )
-    return counters
+    return True
 
 
 # ── Watchdog event handler ─────────────────
@@ -479,8 +576,10 @@ class MemexEventHandler(FileSystemEventHandler):
         debounce_seconds: float = 2.0,
         exclude_globs: list[str] | None = None,
         exclude_dir_names: set[str] | None = None,
+        stopped: Event | None = None,
     ):
         super().__init__()
+        self.stopped = stopped or Event()     # once set, pending events are dropped
         self.manifest = manifest
         self.vector_store = vector_store
         self.chunker = chunker
@@ -530,7 +629,9 @@ class MemexEventHandler(FileSystemEventHandler):
         with self._lock:
             self._timers.pop(path, None)
         try:
-            action()
+            with INDEX_LOCK:
+                if not self.stopped.is_set():
+                    action()
         except Exception as e:
             log.error(f"Watcher — debounced action failed for {Path(path).name}: {e}")
 
@@ -609,11 +710,13 @@ def start_watcher(
     vector_store: VectorStore,
     chunker: Chunker,
     embedder: Embedder,
+    stopped: Event | None = None,
 ) -> BaseObserver:
     """
     Start the watchdog observer in a background thread.
 
     Watches all directories listed in config.yaml watch.directories.
+    Setting `stopped` drops changes that are still waiting to be indexed.
     Returns the Observer so main.py can stop it on shutdown.
 
     Usage:
@@ -635,6 +738,7 @@ def start_watcher(
         debounce_seconds=debounce,
         exclude_globs=exclude_globs,
         exclude_dir_names=exclude_dir_names,
+        stopped=stopped,
     )
 
     observer = Observer()

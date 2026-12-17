@@ -68,7 +68,9 @@ CREATE TABLE IF NOT EXISTS index_runs (
     files_skipped   INTEGER NOT NULL DEFAULT 0,
     files_failed    INTEGER NOT NULL DEFAULT 0,
     trigger         TEXT    NOT NULL DEFAULT 'startup', -- startup | watcher | manual
-    status          TEXT    NOT NULL DEFAULT 'running'  -- running | completed | failed
+    -- running | completed | failed | interrupted (carries on next run)
+    -- | outdated (completed, but the vector store was emptied since)
+    status          TEXT    NOT NULL DEFAULT 'running'
 );
 
 
