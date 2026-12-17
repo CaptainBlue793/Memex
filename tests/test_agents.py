@@ -7,6 +7,7 @@
 # ─────────────────────────────────────────
 
 import pytest
+from loguru import logger
 from pathlib import Path, PurePath
 from unittest.mock import MagicMock, patch
 
@@ -394,6 +395,20 @@ class TestMemexGraph:
         response = graph.run("where is my passport scan?")
         assert response.files == ["/photos/passport_scan.jpg"]
         graph._summarizer.answer.assert_not_called()
+
+    def test_questions_are_never_written_to_the_log(self, graph):
+        """The log file outlives a deleted chat, so it mustn't hold its text."""
+        graph._summarizer.rewrite_query.side_effect = lambda q, h: "zebra rewritten"
+        lines = []
+        sink = logger.add(lines.append, level="DEBUG")
+        try:
+            graph.run("what is a zebra?")
+            "".join(graph.stream("and its zebra?", [{"role": "user", "content": "zebra"}]))
+            "".join(graph.stream("where is my zebra file?"))
+        finally:
+            logger.remove(sink)
+        assert lines
+        assert not [line for line in lines if "zebra" in line]
 
     def test_graph_chitchat_query(self, graph):
         response = graph.run("hi")

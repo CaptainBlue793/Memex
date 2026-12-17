@@ -10,11 +10,13 @@ import math
 import re
 import shutil
 import streamlit as st
+from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from agents.query_agent import RetrievalFilters, RetrievedChunk
 from agents.summarizer import SummarizerResponse
+from storage.chat_store import Chat
 from storage.manifest import Manifest
 from utils.open_file import open_file
 
@@ -120,6 +122,41 @@ def render_index_status(stats: dict) -> None:
             '<div class="memex-meta-line">No index run yet</div>',
             unsafe_allow_html=True,
         )
+
+
+# ── Saved chats (sidebar) ──────────────────
+
+_RECENT_CHATS = 5       # shown directly; the rest sit behind "Older chats"
+_CHAT_TITLE_CHARS = 30  # what fits on one line of the sidebar
+
+
+def render_chat_list(
+    chats: list[Chat],
+    current_id: int | None,
+    on_open: Callable[[int | None], None],
+) -> None:
+    """'New chat' and the saved chats. `on_open` gets a chat id, or None for a new chat."""
+    st.sidebar.markdown('<div class="memex-section">Chats</div>', unsafe_allow_html=True)
+    st.sidebar.button("＋  New chat", key="new_chat", on_click=on_open, args=(None,))
+
+    def _row(chat: Chat) -> None:
+        title = chat.title
+        if len(title) > _CHAT_TITLE_CHARS:
+            title = title[:_CHAT_TITLE_CHARS].rstrip() + "…"
+        marker = "▸ " if chat.id == current_id else ""
+        st.button(marker + _escape_markdown(title), key=f"chat_{chat.id}",
+                  on_click=on_open, args=(chat.id,))
+
+    with st.sidebar:
+        for chat in chats[:_RECENT_CHATS]:
+            _row(chat)
+        older = chats[_RECENT_CHATS:]
+        if older:
+            with st.expander(f"Older chats ({len(older)})"):
+                for chat in older:
+                    _row(chat)
+        # Keeps the next button from looking like one more chat.
+        st.markdown("<br/>", unsafe_allow_html=True)
 
 
 # ── Chat messages ──────────────────────────

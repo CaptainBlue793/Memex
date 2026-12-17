@@ -10,7 +10,7 @@ A local-first RAG system that indexes your documents and answers questions from 
 with citations, and without sending a single byte to the cloud.
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 479 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 493 tests passing
 </sub>
 
 </div>
@@ -192,6 +192,18 @@ A second view in the sidebar charts how the system is doing:
   says so. Eval runs over different golden sets are never joined into one trend line.
 
 The query log behind it stores timings and scores only — never the question or the answer.
+(Your chats are saved, but separately: see [Saved chats](#saved-chats).)
+
+## Saved chats
+
+Every finished answer is saved with its sources, so a refresh or restart brings back your latest
+chat. The sidebar lists the rest, and **New chat** starts over without the earlier questions as
+context.
+
+They live in `data/chats.db`, on your computer only and not encrypted, like the index itself.
+**Delete this chat** removes one for good: its text is overwritten, not just hidden, and questions
+are never written to the log file. The file is separate from the index, so deleting
+`data/manifest.db` and `data/chroma` to rebuild the index doesn't touch your chats.
 
 ## Why local
 
@@ -324,11 +336,11 @@ Two `llm` settings in `config.yaml` decide how fast answers are:
 
 ```
 ingestion/    watcher · parser · ocr · chunker · embedder
-storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · schema.sql
+storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · chat_store · schema.sql
 agents/       router · file_finder · query_agent · reranker · summarizer · ollama_llm · memory_updater · graph
 ui/           Streamlit app · analytics · model setup · components · styles
 eval/         harness · golden set · corpus (23 docs) · CLI runner
-tests/        479 unit tests
+tests/        493 unit tests
 config.yaml   all configuration
 main.py       entry point (pre-flight checks → launches UI)
 ```
@@ -339,7 +351,7 @@ main.py       entry point (pre-flight checks → launches UI)
 pytest tests/ -q
 ```
 
-479 tests, 1–2 minutes. Your real index is never touched — the vector store, manifest, and
+493 tests, 1–2 minutes. Your real index is never touched — the vector store, manifest, and
 eval harness all run against temporary directories, and the watcher's event handlers are
 driven with synthetic events against fakes. The embedder tests load the real embedding
 model, so the first run needs it present in the HuggingFace cache (or a network connection
@@ -386,7 +398,7 @@ to fetch it).
 - [x] Models remembered between visits
 - [x] Search by file name
 - [x] Click a source to open the file
-- [ ] Save chats between visits
+- [x] Save chats between visits
 - [ ] Index in the background, with progress
 - [ ] PowerPoint, Excel and notebooks
 
@@ -394,7 +406,8 @@ to fetch it).
 
 - **File names are only used to find files.** "Where is budget_2024.pdf?" works, but "summarise
   budget_2024.pdf" searches the text inside files. Only supported file types are known at all.
-- **Refreshing the page clears the chat.**
+- **An answer is saved once it's finished.** Refreshing or switching chats while it's still being
+  written loses that question and answer.
 - **The first index blocks the UI** until it finishes.
 - **Summaries cover the 8 best passages**, not a whole long document.
 - **"List my PDFs" gives totals**, not the files themselves.

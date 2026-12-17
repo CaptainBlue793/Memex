@@ -318,7 +318,8 @@ class MemexGraph:
             )
             return response
 
-        log.info(f"MemexGraph running query: '{query[:80]}'")
+        # Never the text: the log outlives a deleted chat.
+        log.info(f"MemexGraph running query ({len(query)} chars)")
 
         initial_state: MemexState = {
             "query": query.strip(),
@@ -443,7 +444,7 @@ class MemexGraph:
         if history and _looks_like_followup(query):
             search_query = self._summarizer.rewrite_query(query, history)
             if search_query != query:
-                log.info(f"Rewrote follow-up → '{search_query[:80]}'")
+                log.info(f"Rewrote follow-up ({len(query)} → {len(search_query)} chars)")
 
         started = time.perf_counter()
         try:

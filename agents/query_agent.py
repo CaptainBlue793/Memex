@@ -219,8 +219,8 @@ class QueryAgent:
             log.warning("Empty query passed to QueryAgent")
             return []
 
-        preview = f"{query[:80]}..." if len(query) > 80 else query
-        log.info(f"QueryAgent retrieving for: '{preview}'")
+        # Never the text: the log outlives a deleted chat.
+        log.info(f"QueryAgent retrieving ({len(query)} chars)")
 
         filters = filters or RetrievalFilters()
 

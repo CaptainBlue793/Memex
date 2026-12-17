@@ -29,6 +29,7 @@ from ui.components import (
     render_index_status,
     render_user_message,
     render_assistant_message,
+    render_chat_list,
     render_filters,
     render_source_chips,
     render_source_chunks,
@@ -42,6 +43,7 @@ from agents.memory_updater import MemoryUpdater
 from ingestion.chunker import Chunker
 from ingestion.embedder import Embedder
 from ingestion.watcher import run_full_index, start_watcher
+from storage.chat_store import ChatStore
 from storage.manifest import Manifest
 from storage.vector_store import VectorStore
 from utils.logger import get_logger, setup_logger
@@ -105,10 +107,11 @@ def init_resources(llm_model: str | None = None, embed_model: str | None = None)
     chunker      = Chunker()
     embedder     = Embedder()
     graph        = MemexGraph(embedder, vector_store, manifest)
+    chats        = ChatStore(manifest.db_path.with_name("chats.db"))
 
     log.info("Resources initialised")
     return dict(manifest=manifest, vector_store=vector_store,
-                chunker=chunker, embedder=embedder, graph=graph)
+                chunker=chunker, embedder=embedder, graph=graph, chats=chats)
 
 
 # `embed_model` is a real (hashable) cache key so this re-runs when the user
@@ -170,6 +173,18 @@ def _init_session():
             st.session_state[key] = st.session_state[key]
 
 
+def _open_chat(chats: ChatStore, chat_id: int | None) -> None:
+    """Show a saved chat, or an empty one for None."""
+    st.session_state.chat_id = chat_id
+    st.session_state.messages = chats.load(chat_id) if chat_id is not None else []
+    st.session_state.chat_unsaved = False
+
+
+def _delete_chat(chats: ChatStore, chat_id: int) -> None:
+    chats.delete(chat_id)
+    _open_chat(chats, None)
+
+
 # ── Sidebar ──────────────────────────────────────────────────────────
 
 def _render_sidebar(
@@ -177,19 +192,23 @@ def _render_sidebar(
     vector_store: VectorStore,
     chunker: Chunker,
     embedder: Embedder,
-    resources: dict,
+    chats: ChatStore,
 ) -> RetrievalFilters:
     """
     Draw the sidebar; returns the retrieval filters the user has selected.
 
-    The search filters only make sense beside the chat, so the Analytics view
-    leaves them out and gets back inactive filters.
+    The chat list and search filters only make sense beside the chat, so the
+    Analytics view leaves them out and gets back inactive filters.
     """
     render_sidebar_header()
 
     view = st.sidebar.radio(
         "View", VIEWS, horizontal=True, key="view", label_visibility="collapsed",
     )
+
+    if view == "Chat":
+        render_chat_list(chats.chats(), st.session_state.chat_id,
+                         on_open=lambda chat_id: _open_chat(chats, chat_id))
 
     # Change models button at top
     if st.sidebar.button("⚙  Change models"):
@@ -264,9 +283,12 @@ def _render_sidebar(
         else:
             st.sidebar.warning(f"{rpt['orphaned_files']} orphaned file(s)")
 
-    if st.sidebar.button("✕  Clear chat"):
-        st.session_state.messages = []
-        st.rerun()
+    chat_id = st.session_state.chat_id
+    if view == "Chat" and chat_id is not None:
+        with st.sidebar.popover("✕  Delete this chat", use_container_width=True):
+            st.markdown("This can't be undone.")
+            st.button("Delete", key="confirm_delete_chat", type="primary",
+                      on_click=_delete_chat, args=(chats, chat_id))
 
     # Footer reflects the active answer backend so the "local" claim stays honest.
     provider = os.getenv("LLM_PROVIDER", "ollama").lower()
@@ -325,6 +347,7 @@ def _log_query(
 def _render_chat(
     graph: MemexGraph,
     manifest: Manifest,
+    chats: ChatStore,
     filters: RetrievalFilters,
     model: str,
 ):
@@ -344,6 +367,9 @@ def _render_chat(
                 render_assistant_message(msg["response"], key=f"msg{number}")
                 if show_chunks and msg["response"].chunks:
                     render_source_chunks(msg["response"].chunks)
+
+    if st.session_state.chat_unsaved:
+        st.warning("The last answer couldn't be saved. It will be gone after a refresh.")
 
     # A starter button on the empty state parks its text in `pending_query`
     # (st.chat_input can't be set programmatically), so treat that as typed
@@ -392,6 +418,13 @@ def _render_chat(
             model=model if graph.last_intent == QueryIntent.CONTENT.value else None,
         )
         st.session_state.messages.append({"role": "assistant", "response": response})
+        try:
+            st.session_state.chat_id = chats.add_turn(st.session_state.chat_id, query, response)
+            st.session_state.chat_unsaved = False
+        except Exception as e:
+            # The answer is already on screen; say it's unsaved, don't lose it.
+            log.error(f"Could not save the chat: {e}")
+            st.session_state.chat_unsaved = True
         _log_query(manifest, graph, filters, model, elapsed, first_token_s)
         st.rerun()
 
@@ -454,12 +487,18 @@ def main():
     chunker:      Chunker      = resources["chunker"]       # type: ignore[assignment]
     embedder:     Embedder     = resources["embedder"]      # type: ignore[assignment]
     graph:        MemexGraph   = resources["graph"]         # type: ignore[assignment]
+    chats:        ChatStore    = resources["chats"]         # type: ignore[assignment]
 
     if not st.session_state.indexing_done:
         init_index(embed_model, manifest, vector_store, chunker, embedder)
         st.session_state.indexing_done = True
 
-    filters = _render_sidebar(manifest, vector_store, chunker, embedder, resources)
+    # A refresh or restart starts a new session: pick up the latest chat again.
+    if "chat_id" not in st.session_state:
+        saved = chats.chats()
+        _open_chat(chats, saved[0].id if saved else None)
+
+    filters = _render_sidebar(manifest, vector_store, chunker, embedder, chats)
 
     if st.session_state.get("view") == "Analytics":
         render_analytics(manifest, vector_store)
@@ -479,7 +518,7 @@ def main():
         unsafe_allow_html=True,
     )
 
-    _render_chat(graph, manifest, filters, llm_model)
+    _render_chat(graph, manifest, chats, filters, llm_model)
 
 
 if __name__ == "__main__":

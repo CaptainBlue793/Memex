@@ -167,3 +167,81 @@ def test_answer_shows_its_files_and_credits_the_model_only_if_used(machine, inte
     assert {b.label for b in app.main.button} == {r"trip\.pdf"}
     footer = next(m.value for m in app.markdown if "memex-answer-meta" in m.value and "<div" in m.value)
     assert ("qwen3:14b" in footer) is names_model
+
+
+# ── Saved chats ────────────────────────────
+
+@pytest.fixture
+def chatting(machine):
+    """A returning user whose questions all get an answer."""
+    _save_choice()
+    _build_index(machine)
+    machine.graph.stream.side_effect = lambda query, *a: iter([f"Answer to {query}"])
+    machine.graph.last_files = machine.graph.last_sources = machine.graph.last_chunks = []
+    machine.graph.last_intent, machine.graph.last_retrieval_s = "content", None
+    return machine
+
+
+def _ask(app, question):
+    app.chat_input[0].set_value(question).run()
+    assert not app.exception
+
+
+def _conversation(app) -> list[str]:
+    return [m["content"] if m["role"] == "user" else m["response"].text
+            for m in app.session_state["messages"]]
+
+
+def _button(app, text):
+    return next(b for b in app.sidebar.button if text in b.label)
+
+
+def test_chat_survives_a_refresh(chatting):
+    app = _open()
+    _ask(app, "one")
+    _ask(app, "two")
+    refreshed = _open()
+    assert _conversation(refreshed) == ["one", "Answer to one", "two", "Answer to two"]
+    # And it carries on as the same chat, with its history.
+    _ask(refreshed, "three")
+    assert chatting.graph.stream.call_args.args[1][0]["content"] == "one"
+    assert len(_conversation(_open())) == 6
+
+
+def test_new_chat_keeps_the_old_one_in_the_list(chatting):
+    app = _open()
+    _ask(app, "one")
+    _button(app, "New chat").click().run()
+    assert _conversation(app) == []
+    _ask(app, "two")
+    assert chatting.graph.stream.call_args.args[1] == []      # no history carried over
+    _button(app, "one").click().run()
+    assert _conversation(app) == ["one", "Answer to one"]
+
+
+def test_older_chats_stay_reachable(chatting):
+    app = _open()
+    for n in range(8):
+        _ask(app, f"question {n}")
+        _button(app, "New chat").click().run()
+    _button(app, "question 0").click().run()
+    assert _conversation(app) == ["question 0", "Answer to question 0"]
+
+
+def test_delete_needs_confirming_and_is_permanent(chatting):
+    app = _open()
+    _ask(app, "one")
+    app.sidebar.button(key="confirm_delete_chat").click().run()
+    assert not app.exception
+    assert _conversation(app) == []
+    assert _conversation(_open()) == []
+
+
+def test_answer_is_still_shown_when_it_cannot_be_saved(chatting):
+    with patch("storage.chat_store.ChatStore.add_turn", side_effect=OSError("disk full")):
+        app = _open()
+        _ask(app, "one")
+        assert _conversation(app) == ["one", "Answer to one"]
+        assert "saved" in app.warning[0].value
+    _ask(app, "two")
+    assert not app.warning
