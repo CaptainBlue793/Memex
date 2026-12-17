@@ -18,6 +18,7 @@ from ui.model_setup import (
     render_model_setup,
     get_selected_models,
     save_model_config,
+    saved_models_ready,
 )
 from ui.styles import inject_css
 from ui.analytics import render_analytics
@@ -134,11 +135,30 @@ VIEWS = ("Chat", "Analytics")
 _FILTER_KEYS = ("filter_extensions", "filter_folders", "filter_modified")
 
 
+def _index_started_before() -> bool:
+    """
+    Whether the user has launched the index before. The first launch reads every
+    watched folder, so it always waits for a click; later ones only catch up.
+    """
+    manifest = Manifest()
+    manifest.init()
+    return manifest.stats()["last_run_at"] is not None
+
+
 def _init_session():
     defaults = dict(messages=[], indexing_done=False, setup_complete=False, launch_index_requested=False, show_model_setup=False)
     for k, v in defaults.items():
         if k not in st.session_state:
             st.session_state[k] = v
+
+    # A refresh or restart starts a new session, which would otherwise mean
+    # repeating setup every time. Checked once per session, so that it can't
+    # close the setup page while the user is choosing.
+    if "resume_checked" not in st.session_state:
+        st.session_state["resume_checked"] = True
+        if saved_models_ready():
+            st.session_state["setup_complete"] = True
+            st.session_state["launch_index_requested"] = _index_started_before()
 
     # Streamlit discards a widget's state on any run where the widget isn't
     # drawn, so a trip to Analytics (which hides the filters) would silently

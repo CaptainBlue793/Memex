@@ -110,6 +110,27 @@ def render_model_setup(callback_on_complete=None) -> bool:
         return False
 
 
+def _preselect(key: str, options: list[tuple], wanted: str) -> None:
+    """
+    Start the selectbox `key` on the model named `wanted`.
+
+    Left alone, a selectbox starts on its first option, which is whichever model
+    happens to be listed first rather than the one in use. Seeds session state
+    instead of passing `index`: the index would change as the user picks, and
+    Streamlit resets a widget whose arguments change. Also re-seeds when the
+    current pick has left the list (a model's label changes once it's installed).
+    """
+    if st.session_state.get(key) in options:
+        return
+    target = wanted.lower()
+    for option in options:
+        # Ollama lowercases tags, and a bare "llama3" means "llama3:<tag>".
+        name = option[1].lower()
+        if name == target or name.startswith(f"{target}:"):
+            st.session_state[key] = option
+            return
+
+
 def _render_llm_picker(ollama_mgr: OllamaManager) -> None:
     installed    = ollama_mgr.list_installed_models()
     recommended  = ollama_mgr.get_recommended_models()
@@ -141,8 +162,14 @@ def _render_llm_picker(ollama_mgr: OllamaManager) -> None:
             label = f"{rec_mark}{model['name']} ({model['size']})"
             options.append((label, model["name"]))
 
+    # 3. The model in use, if it's neither installed nor recommended
+    current = get_selected_models()[0]
+    if not ollama_mgr.is_model_installed(current) and current not in [o[1] for o in options]:
+        options.append((current, current))
+
     options.append(("+ Custom model", "custom"))
 
+    _preselect("llm_select", options, current)
     selected       = st.selectbox("Model", options, format_func=lambda x: x[0], key="llm_select")
     selected_model = selected[1] if selected else None
 
@@ -184,6 +211,12 @@ def _render_embed_picker(embed_mgr: EmbeddingManager) -> None:
         label    = f"{mark}{rec_mark}{m['name']}"
         options.append((label, m["name"], m["installed"]))
 
+    current = get_selected_models()[1]
+    if current not in [o[1] for o in options]:
+        installed = embed_mgr.is_model_downloaded(current)
+        options.append((f"{'✓ ' if installed else ''}{current}", current, installed))
+
+    _preselect("embed_select", options, current)
     selected = st.selectbox("Model", options, format_func=lambda x: x[0], key="embed_select")
 
     if not selected:
@@ -249,6 +282,18 @@ def check_models_configured() -> bool:
         st.session_state.get("llm_selected", False) and
         st.session_state.get("embedding_selected", False)
     )
+
+
+def saved_models_ready() -> bool:
+    """
+    Whether setup can be skipped: the user has chosen models before (launching
+    saves them to .env) and both can be used right now.
+    """
+    llm, embed = os.getenv("OLLAMA_MODEL"), os.getenv("EMBED_MODEL")
+    if not (llm and embed):
+        return False
+    host = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    return validate_models_config(llm, embed, host)["valid"]
 
 
 def configured_models() -> tuple[str, str]:
