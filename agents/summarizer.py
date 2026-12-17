@@ -103,7 +103,7 @@ class Summarizer:
 
     The generation backend is chosen at construction time from config
     (`llm.provider`, overridable with LLM_PROVIDER):
-        - "ollama" (default): a local model via langchain-ollama
+        - "ollama" (default): a local model via the official `ollama` client
         - "claude": Anthropic's API via the official `anthropic` SDK
 
     Both backends support:
@@ -137,19 +137,28 @@ class Summarizer:
     # ── Backend initialisation ─────────────
 
     def _init_ollama(self, cfg: dict) -> None:
-        from langchain_ollama import OllamaLLM
+        from agents.ollama_llm import OllamaLLM
 
         host = os.getenv("OLLAMA_HOST", cfg.get("host", "http://localhost:11434"))
         model = os.getenv("OLLAMA_MODEL", cfg.get("model", "qwen2.5:7b"))
         temperature = cfg.get("temperature", 0.2)
         max_tokens = cfg.get("max_tokens", 1024)
+        num_ctx = cfg.get("num_ctx", 12288)
+        think = bool(cfg.get("think", True))
 
-        log.info(f"Summarizer backend: Ollama — host={host} model={model}")
+        log.info(
+            f"Summarizer backend: Ollama — host={host} model={model} "
+            f"think={think} num_ctx={num_ctx}"
+        )
         self._llm = OllamaLLM(
-            base_url=host,
+            host=host,
             model=model,
-            temperature=temperature,
-            num_predict=max_tokens,
+            think=think,
+            options={
+                "temperature": temperature,
+                "num_predict": max_tokens,
+                "num_ctx": num_ctx,
+            },
         )
 
     def _init_claude(self, cfg: dict) -> None:
@@ -274,8 +283,9 @@ class Summarizer:
         Yield answer tokens as they are generated, for live UI streaming.
 
         Note: unlike answer(), this does not strip <think> blocks (they arrive
-        token-by-token). The shipped models don't emit them; if you switch to a
-        reasoning model that does, use answer() or add a streaming filter.
+        token-by-token). Ollama returns thinking in a separate field, which
+        OllamaLLM drops, so they only appear with a model that writes the tags
+        into its reply; use answer() or add a streaming filter for those.
         """
         if not chunks:
             yield "I couldn't find any relevant content in your files to answer that question."
@@ -313,7 +323,9 @@ class Summarizer:
                 )
                 out = "".join(b.text for b in message.content if b.type == "text")
             else:
-                out = self._llm.invoke(f"{_REWRITE_INSTRUCTION}\n\n{user_turn}")
+                out = self._llm.invoke(
+                    f"{_REWRITE_INSTRUCTION}\n\n{user_turn}", think=False
+                )
 
             rewritten = _THINK_RE.sub("", out).strip().strip('"').strip()
             return rewritten or query

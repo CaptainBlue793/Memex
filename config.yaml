@@ -164,6 +164,10 @@ llm:
   model: "qwen3:14b"                       # from .env OLLAMA_MODEL if set
   temperature: 0.1                     # low = more factual, less creative
   max_tokens: 2048
+  think: true                          # reason silently before answering: more accurate, a few seconds
+                                       # slower. false = fastest answers
+  num_ctx: 12288                       # tokens the model can hold: passages + chat history + answer.
+                                       # Left unset, qwen3 reserves 40,960 and spills off a 16 GB GPU
 
   # ── Cloud backend (Claude API) — used only when provider = "claude" ──
   claude:
