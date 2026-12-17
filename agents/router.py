@@ -96,10 +96,11 @@ _META_ASK = _words(
 _META_DETERMINERS = _words(
     "all", "of", "my", "the", "your", "indexed", "searchable", "total",
     "pdf", "word", "docx", "markdown", "md", "text", "txt", "python", "py",
-    "code", "image", "csv", "json", "html",
+    "code", "image", "csv", "json", "html", "excel", "xlsx", "powerpoint", "pptx",
+    "jupyter", "ipynb",
 ) + "*"
 _META_NOUN = _words(
-    "files", "documents", "docs", "chunks", "folders", "directories", "things",
+    "files", "documents", "docs", "spreadsheets", "presentations", "notebooks", "chunks", "folders", "directories", "things",
     "file ?types", "extensions", "(?:kinds?|types?) of files",
 )
 # What may follow the noun: only words that keep the question about the index.

@@ -20,7 +20,7 @@ def launched(monkeypatch):
     return calls
 
 
-@pytest.mark.parametrize("name", ["a.pdf", "a.docx", "a.txt", "a.md", "a.csv", "a.html", "a.PNG"])
+@pytest.mark.parametrize("name", ["a.pdf", "a.docx", "a.txt", "a.md", "a.csv", "a.html", "a.PNG", "a.pptx", "a.xlsx"])
 def test_documents_open(launched, tmp_path, name):
     path = tmp_path / name
     path.touch()
@@ -28,7 +28,7 @@ def test_documents_open(launched, tmp_path, name):
     assert launched == [("open", path)]
 
 
-@pytest.mark.parametrize("name", ["a.py", "a.js", "a.sh", "a.rb", "a.ts", "a.bat", "a.exe", "a"])
+@pytest.mark.parametrize("name", ["a.py", "a.js", "a.sh", "a.rb", "a.ts", "a.bat", "a.exe", "a", "a.xlsm", "a.ipynb"])
 def test_anything_that_could_run_is_only_shown_in_its_folder(launched, tmp_path, name):
     path = tmp_path / name
     path.touch()

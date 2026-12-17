@@ -11,9 +11,9 @@ from pathlib import Path
 
 # Types that open in a viewer or editor. Everything else is only shown in its
 # folder, because "open" can mean "run": Windows hands a .py file to Python and
-# a .js file to its script host. Add a type here only if opening it is harmless.
+# a .js file to its script host, and an .xlsm can hold macros. Add a type here only if opening it is harmless.
 OPENABLE = frozenset({
-    ".pdf", ".docx", ".txt", ".md", ".csv", ".html",
+    ".pdf", ".docx", ".pptx", ".xlsx", ".txt", ".md", ".csv", ".html",
     ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp",
 })
 

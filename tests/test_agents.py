@@ -450,6 +450,8 @@ class TestRouter:
         "how does this work with multiple GPUs?",
         # Mentions files or the index, but is about what's inside them.
         "which files import torch?",
+        "which spreadsheet has the venue price?",
+        "what presentations did I give in Lisbon?",
         "how many documents do I need for the visa?",
         "what extensions does VS Code need?",
         "show me the files where I wrote about Raft",
@@ -480,6 +482,10 @@ class TestRouter:
         "when was the last index?",
         "how big is your index",
         "are you up to date?",
+        "how many excel files do you have?",
+        "how many spreadsheets do I have?",
+        "list my presentations",
+        "which notebooks have you indexed?",
     ])
     def test_meta_intent(self, q):
         assert classify_intent(q) == QueryIntent.META

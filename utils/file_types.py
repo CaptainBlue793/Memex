@@ -11,6 +11,9 @@ from pathlib import Path
 class ParserStrategy(Enum):
     PDF = auto()
     DOCX = auto()
+    PPTX = auto()         # PowerPoint
+    XLSX = auto()         # Excel
+    NOTEBOOK = auto()     # Jupyter
     PLAIN_TEXT = auto()   # .txt, .md, .py, .html, .json, .csv ....
     IMAGE = auto()        # photos, screenshots, scans — read with OCR
     UNSUPPORTED = auto()
@@ -25,6 +28,13 @@ EXTENSION_MAP: dict[str, ParserStrategy] = {
     ".docx": ParserStrategy.DOCX,
     # NOTE: legacy binary ".doc" is intentionally unsupported — python-docx
     # can only read the modern XML ".docx" format, so ".doc" would always fail.
+    # The same goes for ".xls" and ".ppt".
+
+    # Slides, spreadsheets and notebooks
+    ".pptx":  ParserStrategy.PPTX,
+    ".xlsx":  ParserStrategy.XLSX,
+    ".xlsm":  ParserStrategy.XLSX,
+    ".ipynb": ParserStrategy.NOTEBOOK,
 
     # Plain text family
     ".txt":  ParserStrategy.PLAIN_TEXT,
@@ -98,7 +108,11 @@ def get_parser_strategy(file_path: str | Path) -> ParserStrategy:
         >>> get_parser_strategy("src/main.py")
         <ParserStrategy.PLAIN_TEXT: 3>
     """
-    ext = Path(file_path).suffix.lower()
+    path = Path(file_path)
+    if path.name.startswith("~$"):
+        # Office's marker that a document is open. Named like it, but holds no content.
+        return ParserStrategy.UNSUPPORTED
+    ext = path.suffix.lower()
     return EXTENSION_MAP.get(ext, ParserStrategy.UNSUPPORTED)
 
 

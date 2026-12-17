@@ -10,7 +10,7 @@ A local-first RAG system that indexes your documents and answers questions from 
 with citations, and without sending a single byte to the cloud.
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 527 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 586 tests passing
 </sub>
 
 </div>
@@ -38,7 +38,7 @@ in ~15 minutes**, not counting images, which OCR reads at about 0.2 s each. Answ
 
 ```mermaid
 flowchart LR
-    A[Your files<br/>md · pdf · docx · code · images] --> B[Watcher]
+    A[Your files<br/>md · pdf · Office · code · images] --> B[Watcher]
     B --> C[Parse → Chunk → Embed]
     C --> D[(ChromaDB<br/>1024-dim vectors)]
     C --> E[(SQLite<br/>manifest + FTS5)]
@@ -67,8 +67,16 @@ while it's still reading. Text comes before images (OCR is far slower) and newes
 it pauses while an answer is being written. Closing Memex part-way is safe: the next start carries
 on, and redoes any file that was only half saved.
 
-**2 · Parse & chunk** — PDFs (`pdfminer.six`), Word docs (`python-docx`), and 22 plain-text
-and code formats, split into ~800-character overlapping chunks on natural boundaries.
+**2 · Parse & chunk** — PDFs (`pdfminer.six`), Word docs (`python-docx`), PowerPoint
+(`python-pptx`), Excel (`openpyxl`), Jupyter notebooks, and 22 plain-text and code formats, split into ~800-character overlapping chunks on natural boundaries.
+
+Some of those need care to stay useful once they're cut into chunks:
+
+- **Excel:** every row repeats its column names and, if there are several, its sheet's name. "900"
+  alone says nothing; "2023: Category: Rent | Monthly cost: 900" does. Up to 5,000 rows per sheet
+  and about a million characters per workbook are read.
+- **PowerPoint:** slides are numbered, with their tables, SmartArt and speaker notes.
+- **Notebooks:** notes, code and text results, without the JSON and images around them.
 
 **OCR** reads what has no text layer: screenshots, photos of whiteboards, and scanned PDFs, via
 RapidOCR (PaddleOCR's models on ONNX Runtime — a pip install, no Tesseract binary). PDFs are
@@ -346,7 +354,7 @@ storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · chat_store 
 agents/       router · file_finder · query_agent · reranker · summarizer · ollama_llm · memory_updater · graph
 ui/           Streamlit app · analytics · model setup · components · styles
 eval/         harness · golden set · corpus (23 docs) · CLI runner
-tests/        527 unit tests
+tests/        586 unit tests
 config.yaml   all configuration
 main.py       entry point (pre-flight checks → launches UI)
 ```
@@ -357,7 +365,7 @@ main.py       entry point (pre-flight checks → launches UI)
 pytest tests/ -q
 ```
 
-527 tests, about 2 minutes. Your real index is never touched — the vector store, manifest, and
+586 tests, about 2 minutes. Your real index is never touched — the vector store, manifest, and
 eval harness all run against temporary directories, and the watcher's event handlers are
 driven with synthetic events against fakes. The embedder tests load the real embedding
 model, so the first run needs it present in the HuggingFace cache (or a network connection
@@ -406,7 +414,8 @@ to fetch it).
 - [x] Click a source to open the file
 - [x] Save chats between visits
 - [x] Index in the background, with progress
-- [ ] PowerPoint, Excel and notebooks
+- [x] PowerPoint, Excel and notebooks
+- [ ] Questions that compare two things
 
 ## Known limitations
 
@@ -417,6 +426,10 @@ to fetch it).
 - **During the first index, answers only cover what's been read so far.** A notice says so until
   it's done.
 - **Summaries cover the 8 best passages**, not a whole long document.
+- **Comparing two things in one question can miss one of them** ("rent in 2023 and 2024"), and the
+  answer may then say it isn't in your files. Asking about one at a time works.
+- **Not read:** password-protected Office files, the old `.doc`, `.xls` and `.ppt` formats, charts,
+  and text inside pictures on slides.
 - **"List my PDFs" gives totals**, not the files themselves.
 - **Some folder names are always skipped**: `data`, `env`, `tmp`, `Temp` and others under
   `watch.exclude_dirs` and `watch.exclude` in `config.yaml`. Remove one if you keep real files there.

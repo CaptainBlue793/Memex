@@ -130,6 +130,15 @@ class TestMatching:
         finder = make_finder("cv.docx", "cv_2024.pdf")
         assert _found(finder, "where is my cv pdf?") == ["cv_2024.pdf", "cv.docx"]
 
+    @pytest.mark.parametrize("kind, name", [
+        ("spreadsheet", "budget.xlsx"), ("excel file", "budget.xlsx"),
+        ("presentation", "budget.pptx"), ("slides", "budget.pptx"),
+        ("powerpoint", "budget.pptx"), ("notebook", "budget.ipynb"),
+    ])
+    def test_office_kinds(self, make_finder, kind, name):
+        finder = make_finder("budget.md", "budget.xlsx", "budget.pptx", "budget.ipynb")
+        assert _found(finder, f"where is my budget {kind}?")[0] == name
+
     def test_finds_files_that_hold_no_text(self, make_finder):
         # A photo with no words in it can't be found by content, only by name.
         finder = make_finder("passport.jpg", chunk_count=0)

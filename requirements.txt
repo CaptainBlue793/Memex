@@ -12,6 +12,8 @@
 watchdog==4.0.1                # filesystem event watcher (cross-platform)
 pdfminer.six==20251230         # PDF text extraction (no binary deps)
 python-docx==1.1.2             # .docx / Word file parsing
+python-pptx==1.0.2             # .pptx / PowerPoint file parsing
+openpyxl==3.1.5                # .xlsx / Excel file parsing
 charset-normalizer==3.4.7      # encoding detection for plain-text files
 Pillow==12.2.0                 # image loading for OCR
 python-magic==0.4.27           # MIME-type detection by file content

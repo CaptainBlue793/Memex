@@ -132,6 +132,7 @@ class TestPDFParser:
 def _make_pdf(path: Path, pages: int) -> None:
     """A real, image-only PDF (no text layer) — what a scanner produces."""
     from PIL import Image
+    Image.init()    # writing a PDF needs the JPEG plugin, which Pillow loads lazily
     frames = [Image.new("RGB", (400, 500), "white") for _ in range(pages)]
     frames[0].save(path, save_all=True, append_images=frames[1:])
 

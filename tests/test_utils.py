@@ -73,6 +73,13 @@ class TestFileTypes:
         ("notes.md", ParserStrategy.PLAIN_TEXT),
         ("main.py", ParserStrategy.PLAIN_TEXT),
         ("scan.jpeg", ParserStrategy.IMAGE),
+        ("plan.pptx", ParserStrategy.PPTX),
+        ("budget.xlsx", ParserStrategy.XLSX),
+        ("budget.xlsm", ParserStrategy.XLSX),
+        ("study.ipynb", ParserStrategy.NOTEBOOK),
+        # What Office leaves next to a file while it's open; it holds no content.
+        ("~$budget.xlsx", ParserStrategy.UNSUPPORTED),
+        ("~$letter.docx", ParserStrategy.UNSUPPORTED),
         ("archive.zip", ParserStrategy.UNSUPPORTED),
         ("Makefile", ParserStrategy.UNSUPPORTED),
     ])
@@ -82,7 +89,7 @@ class TestFileTypes:
     def test_extension_match_is_case_insensitive(self):
         assert get_parser_strategy("SCAN.PDF") == ParserStrategy.PDF
 
-    @pytest.mark.parametrize("name", [".env", "legacy.doc", "id_rsa", "clip.gif"])
+    @pytest.mark.parametrize("name", [".env", "legacy.doc", "legacy.xls", "legacy.ppt", "id_rsa", "clip.gif"])
     def test_deliberately_unsupported(self, name):
         """Secrets, legacy .doc and GIFs are excluded on purpose (see EXTENSION_MAP)."""
         assert not is_supported(name)

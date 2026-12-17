@@ -40,6 +40,11 @@ _KINDS: dict[str, frozenset[str]] = {
         ("photo", "photos", "picture", "pictures", "pic", "pics", "image", "images"),
         _IMAGE_EXTS,
     ),
+    **dict.fromkeys(("spreadsheet", "spreadsheets", "excel"), frozenset({".xlsx", ".xlsm", ".csv"})),
+    **dict.fromkeys(
+        ("presentation", "presentations", "slides", "powerpoint"), frozenset({".pptx"})
+    ),
+    **dict.fromkeys(("notebook", "notebooks"), frozenset({".ipynb"})),
 }
 _FILE_WORDS = {"file", "files", "document", "documents", "doc", "docs", *_KINDS}
 
