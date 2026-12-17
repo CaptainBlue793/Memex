@@ -10,7 +10,7 @@ A local-first RAG system that indexes your documents and answers questions from 
 with citations, and without sending a single byte to the cloud.
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 384 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 388 tests passing
 </sub>
 
 </div>
@@ -167,7 +167,7 @@ With a smaller GPU, pick a smaller `llm.model` or lower `num_ctx`.
   <img src="images/screenshot-analytics.png" width="880" alt="Analytics page: index growth, chunks by file type, query latency and retrieval quality">
 </p>
 
-<p align="center"><sub>A one-day-old index of this repository, so the growth chart has no line to draw yet.</sub></p>
+<p align="center"><sub>A one-day-old index of this repository, so the growth chart is still a single dot. The first answer includes loading the model.</sub></p>
 
 A second view in the sidebar charts how the system is doing:
 
@@ -315,7 +315,7 @@ storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · schema.sql
 agents/       router · query_agent · reranker · summarizer · ollama_llm · memory_updater · graph
 ui/           Streamlit app · analytics · model setup · components · styles
 eval/         harness · golden set · corpus (23 docs) · CLI runner
-tests/        384 unit tests
+tests/        388 unit tests
 config.yaml   all configuration
 main.py       entry point (pre-flight checks → launches UI)
 ```
@@ -326,7 +326,7 @@ main.py       entry point (pre-flight checks → launches UI)
 pytest tests/ -q
 ```
 
-384 tests, 1–2 minutes. Your real index is never touched — the vector store, manifest, and
+388 tests, 1–2 minutes. Your real index is never touched — the vector store, manifest, and
 eval harness all run against temporary directories, and the watcher's event handlers are
 driven with synthetic events against fakes. The embedder tests load the real embedding
 model, so the first run needs it present in the HuggingFace cache (or a network connection

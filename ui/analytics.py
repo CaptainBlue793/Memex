@@ -203,7 +203,11 @@ def _growth_chart(df: pd.DataFrame) -> alt.TopLevelMixin:
     series = css_token("series-1")
     area = alt.Chart().mark_area(color=series, opacity=0.14, interpolate="step-after").encode(x=x, y=y)
     line = alt.Chart().mark_line(color=series, strokeWidth=2, interpolate="step-after").encode(x=x, y=y)
-    return _style(alt.layer(area, line, *_hover_rule("day:T", tooltip), data=df))
+    layers = [area, line]
+    if len(df) == 1:
+        # A line needs two points: on the first day there is nothing to draw.
+        layers.append(alt.Chart().mark_point(color=series, size=90, filled=True, opacity=1).encode(x=x, y=y))
+    return _style(alt.layer(*layers, *_hover_rule("day:T", tooltip), data=df))
 
 
 def _composition_chart(df: pd.DataFrame) -> alt.TopLevelMixin:

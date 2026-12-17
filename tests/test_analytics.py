@@ -128,6 +128,17 @@ class TestCharts:
         df = analytics.growth_frame([{"day": "2026-09-01", "files": 2, "chunks": 10}])
         analytics._growth_chart(df).to_dict()
 
+    @pytest.mark.parametrize("days, dots", [(1, 1), (3, 0)])
+    def test_growth_shows_a_dot_while_there_is_only_one_day(self, days, dots):
+        """A line needs two points, so a new index would show an empty chart."""
+        df = analytics.growth_frame(
+            [{"day": f"2026-09-0{d + 1}", "files": 2, "chunks": 10} for d in range(days)]
+        )
+        layers = analytics._growth_chart(df).to_dict()["layer"]
+        visible = [m for m in (layer["mark"] for layer in layers)
+                   if m["type"] == "point" and m.get("opacity", 1) > 0]
+        assert len(visible) == dots
+
     def test_composition(self):
         df = analytics.composition_frame([{"extension": ".md", "files": 1, "chunks": 1, "bytes": 1}])
         spec = analytics._composition_chart(df).to_dict()
