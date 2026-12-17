@@ -91,6 +91,10 @@ def main() -> None:
     ap.add_argument("--output", default=None, help="path to save JSON results")
     args = ap.parse_args()
 
+    # Redirected to a file or pipe, Windows uses a legacy encoding that can't
+    # print the report's check marks.
+    sys.stdout.reconfigure(encoding="utf-8")
+
     cases = load_golden(args.golden)
     print(f"Loaded {len(cases)} golden cases.")
 
@@ -110,8 +114,8 @@ def main() -> None:
 
     results = run(cases, query_agent, reranker, summarizer)
 
-    print(format_report(results, answers_evaluated=summarizer is not None))
-
+    # Save before printing: the run takes minutes, so nothing about displaying
+    # the report should be able to lose it.
     out = args.output or str(
         here / "results" / f"eval_{time.strftime('%Y%m%d_%H%M%S')}.json"
     )
@@ -138,6 +142,8 @@ def main() -> None:
         ],
     }
     Path(out).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    print(format_report(results, answers_evaluated=summarizer is not None))
     print(f"\nSaved results → {out}")
 
 

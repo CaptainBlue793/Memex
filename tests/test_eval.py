@@ -4,10 +4,16 @@
 #  Unit tests for the evaluation metrics (pure functions, no models).
 # ─────────────────────────────────────────
 
+import io
+import json
+import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
+import pytest
 import yaml
 
+from eval import run_eval
 from eval.harness import (
     EvalCase,
     aggregate,
@@ -236,3 +242,36 @@ class TestGoldenSet:
         """Distractors earn their place by crowding a question that is asked."""
         expected = {src for c in _golden() for src in c["expected_sources"]}
         assert _corpus_files() - expected == set()
+
+
+# ── The command-line runner ────────────────
+
+class TestRunner:
+
+    @pytest.fixture
+    def out(self, tmp_path, monkeypatch):
+        """run_eval.main() with retrieval replaced by one canned perfect result."""
+        path = tmp_path / "results.json"
+        result = evaluate_case(EvalCase("q", ["a.md"], ["x"]), ["a.md"], "x", ["a.md"])
+        monkeypatch.setattr(sys, "argv", ["run_eval.py", "--no-answers", "--output", str(path)])
+        monkeypatch.setattr(run_eval, "build_index", lambda *a: (None, None, None))
+        monkeypatch.setattr(run_eval, "run", lambda *a: [result])
+        monkeypatch.setattr("agents.query_agent.QueryAgent", MagicMock())
+        monkeypatch.setattr("agents.reranker.ReRanker", MagicMock())
+        return path
+
+    def test_report_survives_a_windows_redirect(self, out, monkeypatch):
+        """Redirected output on Windows is cp1252, which has no check mark."""
+        raw = io.BytesIO()
+        monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+        run_eval.main()
+        sys.stdout.flush()
+        assert "✓" in raw.getvalue().decode("utf-8")
+        assert out.exists()
+
+    def test_results_are_saved_even_if_the_report_fails(self, out, monkeypatch):
+        """The run takes minutes; a display problem must not throw it away."""
+        monkeypatch.setattr(run_eval, "format_report", MagicMock(side_effect=ValueError))
+        with pytest.raises(ValueError):
+            run_eval.main()
+        assert json.loads(out.read_text(encoding="utf-8"))["aggregate"]["n_cases"] == 1
