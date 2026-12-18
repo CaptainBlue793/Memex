@@ -4,10 +4,7 @@
 
 # Memex
 
-**Ask questions about your own files, in plain English, entirely on your own machine.**
-
-A local-first RAG system that indexes your documents and answers questions from them —
-with citations.
+**Ask questions about your own files in plain English, and get answers that cite their sources. Everything runs on your own computer.**
 
 <sub>
 Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 618 tests passing
@@ -21,20 +18,192 @@ Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 618 tests passing
 
 ---
 
-## The problem
+## Contents
 
-Your notes, papers, and code are spread across thousands of files. Finding something means
-remembering *where* you put it — filename search only works if you already know the name,
-and full-text search only works if you remember the exact words you used.
+1. [Overview](#overview)
+2. [Getting started](#getting-started)
+3. [Using Memex](#using-memex)
+4. [Architecture](#architecture)
+5. [Privacy and security](#privacy-and-security)
+6. [Performance](#performance)
+7. [Measuring answer quality](#measuring-answer-quality)
+8. [Tests](#tests)
+9. [Design decisions](#design-decisions)
+10. [Known limitations](#known-limitations)
+11. [Completed milestones](#completed-milestones)
+12. [About the name](#about-the-name)
 
-Memex removes that step. Ask *"what loss does CycleGAN use to keep translations faithful?"*
-and it answers from your own files, quoting which ones it used.
+## Overview
 
-On the machine it was built for (RTX 5070 Ti, 16 GB), it indexed **3,050 files → 42,743 chunks
-in ~15 minutes**, not counting images, which OCR reads at about 0.2 s each. Answers take
-**4–7 seconds** ([Performance](#performance)).
+Notes, papers, documents and code tend to end up spread across thousands of files. Finding
+something in them usually means remembering where it was saved. Searching by file name only
+works if you remember the name, and searching the text only works if you remember the exact
+words that were used.
 
-## How it works
+Memex removes that step. It reads the files in the folders you choose and builds a searchable
+index of their contents. You can then ask a question such as *"What loss does CycleGAN use to
+keep translations faithful?"*, and Memex answers from your own files and shows which passages
+the answer came from.
+
+This approach is known as **retrieval-augmented generation (RAG)**. Instead of answering from
+what a language model learned during training, the system first retrieves the passages from your
+files that are most relevant to the question. It then asks a language model to write an answer
+using only those passages.
+
+### Main features
+
+- **Answers with citations.** Every answer marks the passages it relies on with numbers such as
+  `[2]`. Each passage comes from a source file that you can open with one click.
+- **Fully local.** The search models, the database and the language model all run on your
+  computer. No document, question or answer is sent anywhere unless you switch on the optional
+  cloud model yourself.
+- **Many file types.** Memex reads PDFs, Word documents, PowerPoint presentations, Excel
+  workbooks, Jupyter notebooks, 22 plain-text and code formats, and images. It reads the text in
+  images and scanned PDFs with optical character recognition (OCR).
+- **Always up to date.** Memex watches your folders and indexes new or changed files
+  automatically. The first index runs in the background, so you can ask questions while it is
+  still reading.
+- **Finds files by name.** A question such as *"Where is my passport_scan file?"* is answered
+  from the file names, in under a second.
+- **Handles comparisons.** A question about several things at once, such as *"What was the rent in
+  2023 and in 2024?"*, is split into separate searches so that each part is found.
+- **Keeps your chats.** Conversations are saved, so they survive a refresh or a restart.
+- **Measured, not assumed.** A built-in evaluation measures answer quality against a fixed set of
+  test questions, and an analytics page shows speed and quality over time.
+
+On the computer it was developed on (an RTX 5070 Ti graphics card with 16 GB of memory), Memex
+indexed **3,050 files into 42,743 passages in about 15 minutes**, not counting images, which take
+about 0.2 seconds each to read. A typical answer is complete in **4 to 7 seconds**. See
+[Performance](#performance) for details.
+
+## Getting started
+
+### Requirements
+
+- **Python 3.10 or newer.**
+- **[Ollama](https://ollama.com)**, which runs the language model locally.
+- **About 14 GB of disk space** for the models. The answer model, `qwen3:14b`, takes 9.3 GB, and the
+  embedding and re-ranking models take about 2 GB each.
+- **A graphics card that supports CUDA** is strongly recommended. Without one, set
+  `embedding.device` to `cpu` in `config.yaml`, and consider a smaller answer model such as
+  `qwen2.5:7b` for `llm.model`.
+
+### Installation
+
+```bash
+# 1. Install the Python packages
+pip install -r requirements.txt
+
+# 2. Download the answer model
+ollama pull qwen3:14b
+
+# 3. Choose the folders to index (optional)
+#    watch.directories in config.yaml is set to "~", your home folder.
+#    Replace it with narrower folders, for example "~/Documents", if you prefer.
+#    The embedding and re-ranking models download automatically on the first run.
+
+# 4. Start Memex
+python main.py            # checks that everything is ready, then opens the app
+streamlit run ui/app.py   # starts the app directly, without the checks
+```
+
+### First run
+
+Open <http://localhost:8501> in your browser. Memex asks you to choose a language model and an
+embedding model, then shows a **Launch Index** button. When you click it, the chat opens and
+Memex starts reading your files in the background. The sidebar shows its progress, and a notice
+explains that answers only cover the files read so far.
+
+The first index takes a while. Later starts only read files that are new or have changed. Memex
+remembers your models, so later visits open straight into the chat. To switch models, use
+**Change models** in the sidebar.
+
+### Configuration
+
+All settings live in `config.yaml`: the watched folders, the folders and file patterns to skip,
+the passage size, the models, the number of passages retrieved and kept, and the interface
+options. A `.env` file can override the settings that should stay out of version control:
+
+| Variable | Purpose |
+|---|---|
+| `LLM_PROVIDER` | Which model writes the answers: `ollama` (the default) or `claude` |
+| `OLLAMA_MODEL`, `EMBED_MODEL`, `RERANKER_MODEL` | The models to use. The setup page saves the first two here. |
+| `OLLAMA_HOST` | The address of Ollama. The default is `http://localhost:11434`. |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | Used only when `LLM_PROVIDER` is `claude` |
+| `LOG_LEVEL` | How much detail the log file records |
+
+Two settings in the `llm` section of `config.yaml` have the largest effect on speed:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `num_ctx` | `12288` | The number of tokens the model can hold at once. If it is set too high, the model no longer fits in the graphics card's memory and becomes several times slower. |
+| `think` | `true` | Whether the model reasons silently before answering. Setting it to `false` makes answers faster but less accurate. |
+
+## Using Memex
+
+### Asking questions
+
+Type a question in the chat box. Memex searches your files, writes an answer from the passages
+it found, and lists those passages beneath the answer. Numbers in the answer, such as `[2]`,
+refer to the passages in that list. Follow-up questions can refer back to the conversation, for
+example *"And what about the second one?"*. Memex rewrites them into complete questions before
+searching.
+
+The **Search filters** in the sidebar narrow the search to certain file types, folders or
+modification dates.
+
+### Finding a file
+
+To find a file rather than its contents, ask for it by name, for example *"Where is my
+passport_scan file?"* or *"Find the FrameSmith readme file"*. Memex answers from the file names
+alone, without the language model, so the answer appears in under a second. Capital letters,
+accents, spaces, underscores and hyphens do not matter, and a folder name can narrow the search.
+This also finds files that contain no text, such as a photo. If no file name matches, Memex
+searches the contents of your files instead.
+
+### Opening a source
+
+Every source under an answer is a button. Clicking it opens documents, images and web pages in
+the program your computer normally uses for them. Code and configuration files are shown in
+their folder instead, because on Windows, "opening" a `.py` or `.js` file runs it. The list of
+file types that open directly is `OPENABLE` in `utils/open_file.py`.
+
+### Saved chats
+
+Every finished answer is saved together with its sources. A refresh or restart brings back your
+most recent chat, and the sidebar lists the earlier ones. **New chat** starts a conversation
+without the earlier questions as context. **Delete this chat** asks for confirmation and then
+removes the chat permanently.
+
+### Analytics
+
+<p align="center">
+  <img src="images/screenshot-analytics.png" width="880" alt="Analytics page: index growth, chunks by file type, query latency and retrieval quality">
+</p>
+
+<p align="center"><sub>A one-day-old index of this repository, so the growth chart still shows a single point. The first answer's time includes loading the model.</sub></p>
+
+The **Analytics** view in the sidebar shows how the system performs:
+
+- **Index growth** shows how many passages have been indexed over time, and which file types
+  they come from.
+- **Query latency** shows, for each question, how long the first word and the finished answer
+  took.
+- **Retrieval quality** shows the result of every saved evaluation run next to the re-ranker's
+  confidence in its best passage for each question asked in the app. The evaluation is the real
+  measure. The confidence is only an indication, because questions asked in the app have no
+  known correct answer, and the page says so. Results from different sets of test questions are
+  never combined into one trend line.
+
+The log behind these charts stores timings and scores only. It never stores the question or the
+answer.
+
+## Architecture
+
+### System overview
+
+Memex has two flows that meet in a shared store. **Indexing** reads your files and saves what it
+learns about them. **Answering** searches what was saved and writes an answer.
 
 ```mermaid
 flowchart TB
@@ -95,40 +264,76 @@ flowchart TB
 
 <sub>🟦 you and your files · 🟥 interface · 🟨 decides where a question goes · 🟩 processing · 🟪 uses an AI model · 🟧 stored on this computer</sub>
 
-**1 · Watch** — a background watcher walks your folders and reacts to changes as they happen.
-It prunes 41 junk directories (`AppData`, `node_modules`, `.git`, …), refuses to traverse
-credential stores, skips junctions so reparse loops can't hang the scan, and leaves
-cloud-only OneDrive placeholders alone rather than silently forcing a download.
+### Components
 
-Indexing runs **in the background**, with its progress in the sidebar, so you can ask questions
-while it's still reading. Text comes before images (OCR is far slower) and newest files first, and
-it pauses while an answer is being written. Closing Memex part-way is safe: the next start carries
-on, and redoes any file that was only half saved.
+| Folder | Module | Responsibility |
+|---|---|---|
+| `ingestion/` | `watcher.py` | Walks the watched folders, reacts to file changes, and runs each file through the indexing steps |
+| | `background.py` | Runs indexing in a background thread, reports progress, and pauses while an answer is written |
+| | `parser.py`, `ocr.py` | Extract the text from each file type, using OCR for images and scanned PDFs |
+| | `chunker.py` | Splits text into passages of about 800 characters |
+| | `embedder.py` | Converts each passage into a vector with the embedding model |
+| `storage/` | `manifest.py`, `schema.sql` | The SQLite database of files, passages, the keyword index, indexing runs and timings |
+| | `vector_store.py` | Stores and searches the passage vectors in ChromaDB |
+| | `chat_store.py` | Saves and loads chats |
+| `agents/` | `router.py` | Recognises small talk and questions about the index, which need no search |
+| | `file_finder.py` | Answers requests for a file by its name |
+| | `query_agent.py` | Retrieves candidate passages by meaning and by keywords |
+| | `reranker.py` | Re-scores the candidates and keeps the best ones |
+| | `search.py` | Combines retrieval and re-ranking, and searches each part of a multi-part question |
+| | `summarizer.py`, `ollama_llm.py` | Write the answer with the language model, and split or rewrite questions |
+| | `graph.py` | Connects the steps above into one pipeline |
+| `ui/` | `app.py`, `components.py` | The Streamlit interface: the chat, the sidebar and the sources |
+| | `analytics.py`, `model_setup.py` | The analytics view and the model setup page |
+| `eval/` | `run_eval.py`, `harness.py` | Measure answer quality against the test questions in `golden.yaml` |
+| *(project root)* | `main.py` | Checks that Ollama and the models are ready, then starts the app |
 
-**2 · Parse & chunk** — PDFs (`pdfminer.six`), Word docs (`python-docx`), PowerPoint
-(`python-pptx`), Excel (`openpyxl`), Jupyter notebooks, and 22 plain-text and code formats, split into ~800-character overlapping chunks on natural boundaries.
+### Indexing a file
 
-Some of those need care to stay useful once they're cut into chunks:
+Indexing turns each file into passages that can be searched both by meaning and by keyword.
 
-- **Excel:** every row repeats its column names and, if there are several, its sheet's name. "900"
-  alone says nothing; "2023: Category: Rent | Monthly cost: 900" does. Up to 5,000 rows per sheet
-  and about a million characters per workbook are read.
-- **PowerPoint:** slides are numbered, with their tables, SmartArt and speaker notes.
-- **Notebooks:** notes, code and text results, without the JSON and images around them.
+**Watching.** A watcher walks the folders listed in `config.yaml` and reacts to changes as they
+happen. It skips 41 folder names that never contain useful documents, such as `AppData`,
+`node_modules` and `.git`, and never enters folders that hold credentials. It also skips
+Windows junctions, which could otherwise send the scan in circles, and files that OneDrive keeps
+only in the cloud, because reading them would force a download.
 
-**OCR** reads what has no text layer: screenshots, photos of whiteboards, and scanned PDFs, via
-RapidOCR (PaddleOCR's models on ONNX Runtime — a pip install, no Tesseract binary). PDFs are
-judged page by page, so a typed report with scanned signature pages only OCRs the scans.
-Icons below 256 px are skipped unread, huge images are downscaled first, and an image yielding
-under 12 characters counts as having no text — so a wordless photo can't leak a stray
-"letter" into retrieval. A file with no text is still recorded, so it's read once rather than
-on every startup. On a 17,000-image profile that averages about 0.2 s per image.
+**Running in the background.** Indexing runs in a separate thread, so the app can be used while
+it works. Text files come first, because reading images is much slower, and newer files come
+before older ones. Indexing pauses while an answer is being written, so that it does not slow the
+answer down. If Memex is closed partway through, the next start continues where it stopped and
+repeats any file that was only partly saved.
 
-**3 · Embed** — each chunk becomes a 1024-dimensional vector via `BAAI/bge-m3`, running on
-the GPU, stored in ChromaDB. A SQLite manifest tracks file hashes so unchanged files are
-never re-embedded.
+**Reading.** Memex extracts text from PDFs (with `pdfminer.six`), Word documents
+(`python-docx`), PowerPoint presentations (`python-pptx`), Excel workbooks (`openpyxl`), Jupyter
+notebooks, and 22 plain-text and code formats. Some formats need extra care so that their
+passages still make sense on their own:
 
-### What happens to a file
+- **Excel:** every row repeats its column names and, if the workbook has several sheets, the name
+  of its sheet. On its own, "900" means nothing; "2023: Category: Rent | Monthly cost: 900" does.
+  Memex reads up to 5,000 rows per sheet and about one million characters per workbook.
+- **PowerPoint:** slides are numbered and include their tables, SmartArt diagrams and speaker
+  notes.
+- **Notebooks:** Memex reads the notes, the code and the text results, and leaves out the
+  surrounding JSON and any images.
+
+**Optical character recognition** reads text that exists only as an image: screenshots, photos of
+whiteboards and scanned PDFs. It uses RapidOCR, which runs PaddleOCR's models on ONNX Runtime and
+installs as an ordinary Python package. PDFs are checked page by page, so in a typed report with
+a few scanned pages, only the scanned pages go through OCR. Images smaller than 256 pixels are
+skipped as icons, large images are reduced in size first, and an image that yields fewer than 12
+characters counts as containing no text. A file without text is still recorded, so it is not read
+again on the next start. Across 17,000 images, OCR took about 0.2 seconds per image.
+
+**Splitting and embedding.** The text is split into passages of about 800 characters, broken at
+natural boundaries such as paragraphs, with 100 characters of overlap between neighbouring
+passages. The embedding model, `BAAI/bge-m3`, then converts each passage into a **vector**: a list
+of 1,024 numbers that represents its meaning. Passages with similar meanings have similar vectors,
+which is what makes it possible to search by meaning. The vectors are stored in ChromaDB.
+
+**Detecting changes.** The manifest database stores a fingerprint (a SHA-256 hash) of each
+file's contents. A file whose fingerprint has not changed is skipped, so unchanged files are never
+processed again.
 
 ```mermaid
 flowchart TD
@@ -175,42 +380,46 @@ flowchart TD
     style SAVE fill:#F9731614,stroke:#F97316,stroke-dasharray:4 3
 ```
 
-**4 · Retrieve — the part that matters.** Three stages, because one isn't enough:
+### Answering a question
 
-| Stage | What it does | Why |
+Answering a question involves deciding what kind of message it is, finding the most relevant
+passages, and writing an answer from them.
+
+**1. Routing.** Some messages need no search at all. A greeting, a thank-you or a question about
+the index itself ("How many files do you have?") receives an immediate reply. The router gives
+such a reply only when the *whole* message is small talk or about the index. A message with
+anything else in it goes to the search, so "great, thanks" is treated as thanks, while "great
+expectations summary" is searched for. An unnecessary search costs a few seconds, whereas a wrong
+canned reply loses the question entirely.
+
+**2. Finding a file by name.** If the question asks for a file and a file name matches, the list
+of matching files is the answer. Otherwise, the question continues to the search.
+
+**3. Preparing the question.** A follow-up that refers back to the conversation, such as *"What
+about its licence?"*, is first rewritten into a complete question. A question that asks about
+several things, such as *"What was the rent in 2023 and in 2024?"*, is split into separate
+questions. Without this step, the best passages can all be about one of the things, and the
+answer then wrongly reports the other as missing. The language model performs both steps
+without its slower reasoning mode, in about 0.4 seconds each, and only when the wording suggests
+they are needed.
+
+**4. Searching.** The search runs in two stages:
+
+| Stage | What it does | Why it is needed |
 |---|---|---|
-| **Hybrid search** | Dense vectors *and* BM25 keyword search (SQLite FTS5), fused with Reciprocal Rank Fusion | Embeddings miss exact identifiers — error codes, function names. Keyword search catches them. |
-| **Re-rank** | `BAAI/bge-reranker-v2-m3` cross-encoder re-scores the top 50 → top 8 | Bi-encoders trade accuracy for speed. A cross-encoder reads query and chunk *together*, so it's far more precise — affordable on 50 candidates. |
-| **Route** | Runs first: decides whether to retrieve at all | "hi" and "how many files do you have?" aren't retrieval questions. Sending them through RAG produces confused answers. |
+| **Hybrid retrieval** | Finds the 50 most promising passages by combining two searches: one by meaning, which compares vectors, and one by keywords, which uses BM25 ranking in SQLite's FTS5 index. The two result lists are merged with Reciprocal Rank Fusion. | Searching by meaning can miss exact identifiers, such as error codes and function names. Keyword search finds them. |
+| **Re-ranking** | A second model, the cross-encoder `BAAI/bge-reranker-v2-m3`, scores each of the 50 passages against the question and keeps the best 8. | The embedding model compares the question and each passage separately, which is fast but approximate. The cross-encoder reads them together, which is much more accurate and still affordable for 50 passages. |
 
-The router only gives a canned reply when the **whole** message is small talk or about the index.
-Anything left over goes to retrieval, so "great, thanks" is thanks but "great expectations
-summary" is a search. A needless search costs seconds; a wrong canned reply loses the question.
+For a question that was split up, each part is searched separately, and so is the whole question.
+The parts, the whole question and its keyword matches then take turns contributing passages, up
+to 12 in total, so that no part is crowded out. In a test of 12 such questions over spreadsheets
+and notes, each asked three times, all 36 answers were correct.
 
-**Questions that ask about several things** ("rent in 2023 and in 2024?") get one search per thing.
-Searched for as a whole, the best passages can all be about one of them, and the answer then says
-the other is missing. If the wording suggests it ("and", "vs", "compare", …), the LLM first splits
-the question, in about 0.4 s. The parts, the whole question and its keyword matches then take turns
-supplying 12 passages. On 12 such questions over spreadsheets and notes, asked three times each, all
-36 answers were right.
-
-**5 · Answer** — a local LLM (`qwen3:14b` via Ollama) writes a grounded answer from those
-chunks with inline numbered citations — `[2]` renders as a chip naming its source file.
-Answers stream token-by-token; the last ~6 turns are kept for context, and referential
-follow-ups ("what about *it*?") are rewritten into standalone queries before retrieval.
-Sidebar filters narrow retrieval by file type, folder, or modified date.
-
-**Finding a file by name.** "Where is my passport_scan file?" is answered from the file names,
-in under a second and without the LLM. Upper case, accents, spaces, `_` and `-` don't matter, and
-a folder name can narrow it down ("where is the FrameSmith readme file?"). This also finds files
-with no text in them, such as a wordless photo. If no name matches, the question goes to
-retrieval as usual.
-
-**Click a source to open it.** Documents, images and web pages open in their usual program. Code
-and config files are only shown in their folder, because on Windows "opening" a `.py` or `.js`
-file runs it. The list of types that open is `OPENABLE` in `utils/open_file.py`.
-
-### What happens when you ask
+**5. Writing the answer.** The language model, `qwen3:14b` running in Ollama, receives the
+passages and the last six messages of the conversation. It is instructed to answer only from the
+passages and to cite them by number. Because it sees only the passages that the search returned,
+it is also told to say that it did not find something, rather than claim that your files do not
+contain it. The answer appears word by word as it is written.
 
 ```mermaid
 sequenceDiagram
@@ -274,7 +483,10 @@ sequenceDiagram
     end
 ```
 
-### What happens when you open it
+### Opening the app
+
+When Memex starts, it decides whether to show the setup page, wait for you to start indexing, or
+open the chat straight away.
 
 ```mermaid
 flowchart TD
@@ -306,11 +518,12 @@ flowchart TD
     class UPD,CHAT process
 ```
 
-### Where things are stored
+### Data storage
 
-Everything lives in `data/`, on your computer. `manifest.db` and ChromaDB together are the index:
-delete them and Memex rebuilds them from your files. Chats can't be rebuilt, so they're kept in a
-file of their own. A passage is linked to its vector by `chroma_id`.
+All data is stored in the `data/` folder on your computer. The manifest database (`manifest.db`)
+and ChromaDB together form the index. Both can be deleted, and Memex rebuilds them from your
+files. Chats cannot be rebuilt, so they are kept in a separate database, `chats.db`. Each passage
+in the manifest is linked to its vector in ChromaDB by a shared identifier, `chroma_id`.
 
 ```mermaid
 erDiagram
@@ -369,207 +582,146 @@ erDiagram
     }
 ```
 
+## Privacy and security
+
+**Everything runs locally.** Embedding, retrieval, re-ranking and answer generation all run on
+your computer. There are no API keys, no costs per question, and no third party that can read
+your documents.
+
+**Only this computer can open the app.** The interface has no login, so it accepts connections
+only from the computer it runs on. This is set by `server.address` in `.streamlit/config.toml`.
+`main.py` and `memex.bat` apply the setting automatically. If you run `streamlit run` yourself,
+run it from the project folder so that the setting is used. Ollama has its own network settings,
+which are worth checking separately.
+
+**Secrets are never indexed.** Files such as `.env`, `*.pem`, `*.key` and `id_rsa*`, and folders
+such as `.ssh` and `.aws`, are excluded both by file pattern and by folder name. Anything stored
+in the index can later appear in an answer, so credentials must never enter it.
+
+**What is stored.** Chats are saved in `data/chats.db`, which, like the index itself, is not
+encrypted. Deleting a chat overwrites its text rather than only hiding it. Questions are never
+written to the log file, and the analytics log records timings and scores, never the text of a
+question or an answer.
+
+**The optional cloud model.** Setting `LLM_PROVIDER=claude` sends the final step, writing the
+answer, to the Anthropic API for higher answer quality. This means that the question and the
+retrieved passages leave your computer. Retrieval stays local, and switching does not require
+re-indexing. While the cloud model is active, the footer of the sidebar changes from *"100%
+local"* to *"answers sent to cloud"*, so the privacy claim is never silently wrong.
+
 ## Performance
 
-Measured in December 2026 on an RTX 5070 Ti (16 GB) with `qwen3:14b`: eight questions asked in
-the app, which had this repository indexed (82 files, 733 chunks). A larger index adds search
-time, not thinking or writing time.
+The figures below were measured in December 2026 on an RTX 5070 Ti with 16 GB of memory, using
+`qwen3:14b`. Eight questions were asked in the app, with this repository indexed (82 files,
+733 passages). A larger index increases the search time, but not the time the model spends
+reasoning and writing.
 
 | Step | Median | Range |
 |---|---|---|
-| Search and re-rank | 0.3 s | 0.2–0.6 s |
-| First word appears | 4.1 s | 3.2–4.7 s |
+| Search and re-ranking | 0.3 s | 0.2–0.6 s |
+| First word of the answer | 4.1 s | 3.2–4.7 s |
 | **Finished answer** | **6.0 s** | 4.2–6.8 s |
 
-Most of the wait before the first word is the model thinking. The first question after a pause
-takes a few seconds longer, while Ollama loads the model.
+Most of the time before the first word is the model reasoning. The first question after a pause
+takes a few seconds longer, because Ollama has to load the model again.
 
-Everything runs on one GPU, so **fitting in its memory is what keeps answers fast**. If any part
-spills over, it slows down sharply:
+All the models share one graphics card, and **answers stay fast only while everything fits in
+its memory**. When any part spills over into the computer's main memory, it slows down sharply:
 
-| | Doesn't fit | Fits (now) | How |
+| | Does not fit | Fits (current settings) | How |
 |---|---|---|---|
-| LLM memory | 16.4 GB | 11.2 GB | `llm.num_ctx: 12288` |
-| LLM writing speed | 10 tokens/s | 78 tokens/s | same |
+| Language model memory | 16.4 GB | 11.2 GB | `llm.num_ctx: 12288` |
+| Language model writing speed | 10 tokens/s | 78 tokens/s | same |
 | Search models' peak memory | 6.1 GB | 3.1 GB | half precision |
-| Re-ranking 50 passages, LLM already loaded | over 60 s | 0.2–0.3 s | same |
+| Re-ranking 50 passages while the language model is loaded | over 60 s | 0.2–0.3 s | same |
 | Finished answer (four sample questions) | 38–76 s | 5–9 s | `llm.num_ctx: 12288` |
 
-With a smaller GPU, pick a smaller `llm.model` or lower `num_ctx`.
+On a graphics card with less memory, choose a smaller `llm.model` or a lower `num_ctx`.
 
-## Analytics
+## Measuring answer quality
 
-<p align="center">
-  <img src="images/screenshot-analytics.png" width="880" alt="Analytics page: index growth, chunks by file type, query latency and retrieval quality">
-</p>
-
-<p align="center"><sub>A one-day-old index of this repository, so the growth chart is still a single dot. The first answer includes loading the model.</sub></p>
-
-A second view in the sidebar charts how the system is doing:
-
-- **Index growth** — chunks over time, and which file types they come from.
-- **Query latency** — time to first token and to the finished answer, per question.
-- **Retrieval quality** — every saved `eval/run_eval.py` run (Hit@1, MRR) next to the
-  re-ranker's confidence in its best chunk for each live question. The first is the real
-  measure; the second is only a proxy, since live questions have no answer key — the page
-  says so. Eval runs over different golden sets are never joined into one trend line.
-
-The query log behind it stores timings and scores only — never the question or the answer.
-(Your chats are saved, but separately: see [Saved chats](#saved-chats).)
-
-## Saved chats
-
-Every finished answer is saved with its sources, so a refresh or restart brings back your latest
-chat. The sidebar lists the rest, and **New chat** starts over without the earlier questions as
-context.
-
-They live in `data/chats.db`, on your computer only and not encrypted, like the index itself.
-**Delete this chat** removes one for good: its text is overwritten, not just hidden, and questions
-are never written to the log file. The file is separate from the index, so deleting
-`data/manifest.db` and `data/chroma` to rebuild the index doesn't touch your chats.
-
-## Why local
-
-Everything — embedding, retrieval, re-ranking, generation — runs on your machine. No API
-keys, no per-query cost, no third party reading your private documents.
-
-**Only this computer can open it.** The UI has no login, so it only accepts connections from the
-machine it runs on (`server.address` in `.streamlit/config.toml`). `main.py` and `memex.bat` take
-care of that; if you run `streamlit run` yourself, do it from the project folder so the setting is
-picked up. Ollama has its own network setting, separate from Memex's, worth checking too.
-
-There *is* an optional `LLM_PROVIDER=claude` switch that sends the final generation step
-(and therefore the retrieved chunks) to the Anthropic API for higher answer quality.
-Retrieval stays local either way, and no re-index is needed to switch. When it's active the
-UI footer changes from *"100% local"* to *"answers sent to cloud"* — the privacy claim
-should never be quietly wrong.
-
-## Evaluation
-
-RAG quality is easy to fool yourself about. `eval/` measures it against a fixed golden set
-so changes are judged by numbers, not vibes:
+The quality of a retrieval system is easy to overestimate by trying a few questions by hand. The
+`eval/` folder therefore measures it against a fixed set of test questions, so that every change
+is judged by numbers:
 
 ```bash
-python eval/run_eval.py              # retrieval + generated answers
-python eval/run_eval.py --no-answers # retrieval only, no LLM needed
+python eval/run_eval.py              # measures retrieval and the generated answers
+python eval/run_eval.py --no-answers # measures retrieval only; no language model needed
 ```
 
-Metrics: **Hit@1**, **Hit@3**, **MRR**, **Recall@5**, keyword coverage, and source-citation
-rate. The harness indexes its corpus into a throwaway store, so it never touches your real
-index. Results land in `eval/results/*.json`, making this a regression guard — re-run it
-after changing the embedder, `top_k`, `rrf_k`, or chunk size.
+The evaluation indexes its own small collection of documents into a temporary store, so it never
+touches your real index. It saves its results in `eval/results/` as JSON. Run it again after
+changing the embedding model, the number of passages retrieved (`top_k`), the fusion setting
+(`rrf_k`) or the passage size, to see whether quality has changed.
 
-**The corpus is built to be hard.** A benchmark of unrelated documents is worthless: every
-question is answerable by topic alone and every metric pins at 1.0 no matter what you change.
-So the 23 documents are deliberately *crowded* — 4 consensus protocols, 5 documents about
-attention, 4 vector stores, 4 Python topics, 3 image-translation models, and two config files
-that differ only in their numbers. Answering correctly means ranking within a cluster, not
-finding one.
+### Metrics
 
-Each of the 45 questions is tagged with the capability it probes, so a regression can be
-attributed instead of merely observed:
-
-| Category | What it isolates |
+| Metric | Meaning |
 |---|---|
-| `near-duplicate` | ranking *within* a topical cluster |
-| `contrastive` | one distinguishing detail — paired vs unpaired, exact vs approximate |
-| `ambiguous` | several documents legitimately answer; Recall@5 is the real metric |
-| `lexical` | exact identifiers (`MEMEX-E402`, `lru_cache`, `PatchGAN`) — the BM25 half |
-| `paraphrase` | almost no vocabulary shared with the source — the dense half |
-| `multi-hop` | needs two documents, so Recall@5 separates one from both |
-| `comparison` | the same thing about two subjects, each in its own document |
-| `distractor` | a document sharing a keyword in another sense (attention in psychology) |
+| **Hit@1** | How often the correct source is the first passage found |
+| **Hit@3** | How often the correct source is among the first three |
+| **MRR** (mean reciprocal rank) | The average of 1 divided by the position of the first correct source. A score of 1.0 means it is always first. |
+| **Recall@5** | The share of all expected sources that appear among the first five passages |
+| **Keyword coverage** | The share of expected key terms that appear in the generated answer |
+| **Source citation** | How often the answer cites the expected source |
 
-On the full pipeline that scores **Hit@1 97.8% · Hit@3 100% · MRR 0.989 · Recall@5 100%**,
-with **100% keyword coverage** and **100% expected-source citation** on the generated answers
-(`llm.think: true`, the default; `false` answers a little faster but drops to 95.2%, including one
-plainly wrong answer).
-Those last two say the LLM stays grounded in what retrieval handed it; the retrieval numbers
-are the ones that move when you change the pipeline (measured on the 42 questions from before
-the `comparison` ones were added, as was the `think: false` score):
+### The test collection
 
-| Config | Hit@1 | MRR | `paraphrase` | `lexical` |
+A test collection of unrelated documents would be of little use: every question could be
+answered by topic alone, and every metric would reach 1.0 regardless of any change. The 23 test
+documents are therefore deliberately similar to one another. They include four consensus
+protocols, five documents about attention, four vector databases, four Python topics, three
+image-translation models, and two configuration files that differ only in their numbers. Answering
+correctly requires finding the right document within a group of similar ones.
+
+Each of the 45 test questions is labelled with the ability it tests, so that a drop in quality
+can be traced to its cause:
+
+| Category | What it tests |
+|---|---|
+| `near-duplicate` | Choosing the right document among several on the same topic |
+| `contrastive` | Telling documents apart by one detail, such as paired versus unpaired training |
+| `ambiguous` | Questions that several documents answer correctly; Recall@5 is the relevant metric |
+| `lexical` | Exact identifiers such as `MEMEX-E402`, `lru_cache` and `PatchGAN`, which rely on keyword search |
+| `paraphrase` | Questions that share almost no words with their source, which rely on search by meaning |
+| `multi-hop` | Questions that need two documents; Recall@5 shows whether both were found |
+| `comparison` | The same question about two subjects, each covered in its own document |
+| `distractor` | A document that uses the same keyword in another sense, such as attention in psychology |
+
+### Results
+
+With the full pipeline, the evaluation scores **Hit@1 97.8%, Hit@3 100%, MRR 0.989 and
+Recall@5 100%**. The generated answers reach **100% keyword coverage** and cite the expected
+source **100% of the time**. These two answer metrics show that the language model stays faithful
+to what retrieval gave it. With `llm.think` set to `false`, keyword coverage drops to 95.2%, and
+one answer is plainly wrong.
+
+The retrieval metrics are the ones that change when the pipeline changes. The following
+comparison was measured on the 42 questions that existed before the `comparison` category was
+added:
+
+| Configuration | Hit@1 | MRR | `paraphrase` | `lexical` |
 |---|---|---|---|---|
-| **full** (hybrid + re-rank) | **97.6%** | **0.988** | 100% | 100% |
-| dense only (no BM25) | 97.6% | 0.988 | 100% | 100% |
-| no re-ranker | 95.2% | 0.972 | 75% | 100% |
-| dense only, no re-ranker | 90.5% | 0.948 | 50% | 86% |
+| **Full pipeline** (hybrid retrieval and re-ranking) | **97.6%** | **0.988** | 100% | 100% |
+| Search by meaning only (no keyword search) | 97.6% | 0.988 | 100% | 100% |
+| No re-ranking | 95.2% | 0.972 | 75% | 100% |
+| Search by meaning only, no re-ranking | 90.5% | 0.948 | 50% | 86% |
 
-Three things fall out of that, none of which the old 5-document corpus could have shown:
+Three conclusions follow from these results:
 
-- **The cross-encoder earns its cost.** Paraphrased questions — the ones sharing no vocabulary
-  with their source — drop from 100% to 50% Hit@1 without it.
-- **BM25 is insurance, not a win at this scale.** Removing it changes nothing while the
-  re-ranker is present, and only shows up (lexical 100% → 86%) once the re-ranker is gone. On
-  23 documents the dense retriever already surfaces the right chunk; the keyword index is
-  there for the 42,743-chunk real index, and this corpus is too small to demonstrate that.
-  Stated plainly because the alternative is implying a measurement that wasn't taken.
-- **Negation is the live weakness.** The one full-pipeline miss is *"which image translation
-  model requires matched training pairs?"* — `cyclegan.md` ranks first because it opens with
-  "without needing matched pairs", so it matches every content word while being exactly wrong.
-  The re-ranker actively causes this one: without it, the case passes.
-
-## Quickstart
-
-**Prerequisites** — Python 3.10+, [Ollama](https://ollama.com) running locally, and ~14 GB of
-disk for models (`qwen3:14b` is 9.3 GB; the embedder and reranker are ~2 GB each). A CUDA GPU
-is strongly recommended (`embedding.device: cuda`); set it to `cpu` in `config.yaml` to run
-without one, or point `llm.model` at a smaller model like `qwen2.5:7b`.
-
-```bash
-# 1. Install
-pip install -r requirements.txt
-
-# 2. Pull the answer model
-ollama pull qwen3:14b
-
-# 3. Choose what to index — watch.directories in config.yaml defaults to "~"
-#    (your home folder); narrow it to e.g. "~/Documents" if you'd rather.
-#    Embedding + reranker models download automatically on first run.
-
-# 4. Run
-python main.py            # pre-flight checks, then launches the UI
-streamlit run ui/app.py   # or skip the checks
-```
-
-Open <http://localhost:8501>, pick your models, and click **Launch Index**. The first index
-takes a while, but you can ask questions meanwhile; after that it's incremental and the watcher
-keeps it current. Memex remembers
-your models, so later visits open straight into the chat; use **Change models** to switch.
-
-### Configuration
-
-`config.yaml` is the single source of truth — watched directories, exclusions, chunk size,
-models, `top_k`/`top_n`, hybrid retrieval, logging, UI. `.env` overrides the values worth
-keeping out of version control:
-
-| Variable | Purpose |
-|---|---|
-| `LLM_PROVIDER` | `ollama` (default) or `claude` |
-| `OLLAMA_MODEL` / `EMBED_MODEL` / `RERANKER_MODEL` | Model overrides (setup saves the first two here) |
-| `OLLAMA_HOST` | Where Ollama runs (default `http://localhost:11434`) |
-| `ANTHROPIC_API_KEY` · `CLAUDE_MODEL` | Only used when `LLM_PROVIDER=claude` |
-| `LOG_LEVEL` | Log verbosity |
-
-Two `llm` settings in `config.yaml` decide how fast answers are:
-
-| Setting | Default | Effect |
-|---|---|---|
-| `num_ctx` | `12288` | Tokens the model can hold. Too high and it no longer fits on the GPU, which is several times slower |
-| `think` | `true` | Reason silently before answering. `false` is faster but less accurate |
-
-## Project layout
-
-```
-ingestion/    watcher · background · parser · ocr · chunker · embedder
-storage/      vector_store (ChromaDB) · manifest (SQLite + FTS5) · chat_store · schema.sql
-agents/       router · file_finder · query_agent · reranker · search · summarizer · ollama_llm · memory_updater · graph
-ui/           Streamlit app · analytics · model setup · components · styles
-eval/         harness · golden set · corpus (23 docs) · CLI runner
-tests/        618 unit tests
-config.yaml   all configuration
-main.py       entry point (pre-flight checks → launches UI)
-```
+- **The re-ranker is worth its cost.** Without it, Hit@1 on paraphrased questions, which share no
+  words with their source, falls from 100% to 50%.
+- **Keyword search acts as insurance at this scale.** Removing it changes nothing while the
+  re-ranker is active, and only shows an effect (lexical questions fall from 100% to 86%) once
+  the re-ranker is also removed. With only 23 documents, search by meaning already finds the
+  right passage. Keyword search is intended for a real index of tens of thousands of passages,
+  which this test collection is too small to represent. This is stated plainly so as not to imply
+  a measurement that was not made.
+- **Negation is the remaining weakness.** The one question the full pipeline gets wrong is *"Which
+  image translation model requires matched training pairs?"*. The CycleGAN document ranks first
+  because it begins with "without needing matched pairs": it contains every important word of the
+  question, yet says the opposite. The re-ranker causes this error; without it, the question is
+  answered correctly.
 
 ## Tests
 
@@ -577,78 +729,85 @@ main.py       entry point (pre-flight checks → launches UI)
 pytest tests/ -q
 ```
 
-618 tests, about 2 minutes. Your real index is never touched — the vector store, manifest, and
-eval harness all run against temporary directories, and the watcher's event handlers are
-driven with synthetic events against fakes. The embedder tests load the real embedding
-model, so the first run needs it present in the HuggingFace cache (or a network connection
-to fetch it).
+The 618 tests take about two minutes. They never touch your real index: the vector store, the
+manifest and the evaluation all run in temporary folders, and the watcher's event handling is
+tested with simulated file events. The embedding tests load the real embedding model, so the
+first run needs it in the Hugging Face cache, or a network connection to download it.
 
-## Design decisions worth calling out
+## Design decisions
 
-- **The context window is capped.** Left alone, Ollama reserves room for qwen3's full 40,960
-  tokens. That made a 9 GB model need 16.4 GB, so part of it ran on the CPU. 12,288 tokens hold
-  eight passages plus a long chat, and the whole model stays on the GPU.
-- **The search models run at half precision on a GPU.** They share it with the LLM, and at full
-  precision the three don't fit in 16 GB. Rankings are unchanged, and the vectors match an index
-  built at full precision (cosine similarity above 0.9999), so no re-index is needed.
-- **Hash-based incremental indexing.** The manifest stores a content hash per file, so
-  re-indexing skips anything unchanged. Re-embedding 3,000 files to pick up one edit is the
-  obvious naive design and it's unusable in practice.
-- **Dimension-change detection.** Switching embedding models changes vector width. Rather
-  than fail confusingly at query time, `ensure_dimension()` detects the mismatch, wipes the
-  collection, and forces a full re-embed. Because that reset is destructive, a session that
-  hasn't chosen models resolves them from `.env`/`config.yaml` — never from a hard-coded
-  small default whose vector size would differ from the index's.
-- **Vectors deleted before manifest rows.** If the vector delete fails, the manifest row
-  stays — leaving a recoverable inconsistency instead of an orphaned vector no record
-  points to.
-- **Trailing-edge debounce.** Editors emit bursts of modify events while a large file is
-  still being written. Acting on the *last* event indexes the settled file, not a partial one.
-- **Exclusions apply to deletes, not just writes.** Filtering only the write path meant
-  deletes of excluded files still hit the database — and since SQLite's own WAL files live
-  next to the index, each write produced another delete event, and the watcher fed itself.
-  Both paths are filtered, and `remove_file` no-ops for anything not in the manifest.
-- **Secrets are structurally excluded.** `.env`, `*.pem`, `*.key`, `id_rsa*`, `.ssh/`,
-  `.aws/` and friends are excluded by both glob and directory pruning. Anything embedded
-  into a vector store is retrievable later, so credentials must never enter it.
-
-## Roadmap
-
-- [x] Harder eval corpus — near-duplicate documents, ambiguous questions
-- [x] Inline numbered citations
-- [x] OCR ingestion for scanned PDFs and images
-- [x] Analytics page — index growth, query latency, retrieval quality over time
-- [x] UI filters by file type, folder, and date
-- [x] Answers in seconds — the model stays on the GPU
-- [x] UI reachable from this computer only
-- [x] Models remembered between visits
-- [x] Search by file name
-- [x] Click a source to open the file
-- [x] Save chats between visits
-- [x] Index in the background, with progress
-- [x] PowerPoint, Excel and notebooks
-- [x] Questions that compare two things
+- **The model's context window is limited.** By default, Ollama reserves room for qwen3's full
+  context of 40,960 tokens. That made a 9 GB model need 16.4 GB of memory, so part of it ran on
+  the processor instead of the graphics card. A limit of 12,288 tokens holds twelve passages and
+  a long conversation, and the whole model stays on the graphics card.
+- **The search models run at half precision.** They share the graphics card with the language
+  model, and at full precision the three do not fit in 16 GB. The rankings are unchanged, and the
+  vectors match those of an index built at full precision (cosine similarity above 0.9999), so no
+  re-indexing was needed.
+- **Unchanged files are never processed again.** Storing a fingerprint of each file's contents
+  means re-indexing skips everything that has not changed. Re-embedding 3,000 files to pick up a
+  single edit would make the system unusable in practice.
+- **A change of embedding model is detected.** Different embedding models produce vectors of
+  different lengths. Instead of failing in a confusing way when a question is asked,
+  `ensure_dimension()` detects the mismatch, empties the vector store and starts a full rebuild.
+  Because that reset deletes data, a session that has not chosen its models reads them from
+  `.env` or `config.yaml`, and never falls back to a built-in default whose vectors could have a
+  different length.
+- **Each file is saved in a safe order.** The vector store and the manifest database cannot share a
+  transaction, so Memex saves the new vectors first, then the file's passages and fingerprint in
+  one transaction, and deletes the old vectors last. A file is marked as done only together with
+  its passages. If Memex stops at any point, the next run first repairs whatever an earlier run
+  left incomplete.
+- **Changes are handled once a file has settled.** Editors often save a large file in several
+  bursts. The watcher waits until the bursts stop (two seconds by default) before indexing, so it
+  reads the finished file rather than a partly written one.
+- **Exclusions apply to deletions as well as changes.** When only changes were filtered, deleted
+  excluded files still reached the database. Because SQLite's own temporary files sit next to the
+  index, each database write produced another deletion event, and the watcher fed itself. Both
+  kinds of event are now filtered, and removing a file that was never indexed does nothing.
+- **Passages are labelled with a single number.** When each passage carried both its number in
+  the answer and its position in its file, the model sometimes cited the wrong one, pointing to a
+  passage that did not exist. Each passage now carries only the number to cite.
 
 ## Known limitations
 
-- **File names are only used to find files.** "Where is budget_2024.pdf?" works, but "summarise
-  budget_2024.pdf" searches the text inside files. Only supported file types are known at all.
-- **An answer is saved once it's finished.** Refreshing or switching chats while it's still being
-  written loses that question and answer.
-- **During the first index, answers only cover what's been read so far.** A notice says so until
-  it's done.
-- **Summaries cover the 8 best passages**, not a whole long document.
-- **Comparisons cover up to six things.** Beyond that, or for totals over a whole spreadsheet, answers
-  only use the passages found.
-- **Not read:** password-protected Office files, the old `.doc`, `.xls` and `.ppt` formats, charts,
-  and text inside pictures on slides.
-- **"List my PDFs" gives totals**, not the files themselves.
-- **Some folder names are always skipped**: `data`, `env`, `tmp`, `Temp` and others under
-  `watch.exclude_dirs` and `watch.exclude` in `config.yaml`. Remove one if you keep real files there.
+- **File names are used only to find files.** *"Where is budget_2024.pdf?"* works, but *"Summarise
+  budget_2024.pdf"* searches the text of all files rather than that one file. Only supported file
+  types are recorded at all.
+- **An answer is saved only once it is complete.** Refreshing the page or switching chats while an
+  answer is being written loses that question and answer.
+- **During the first index, answers only cover the files read so far.** A notice in the chat says
+  so until indexing is complete.
+- **Summaries cover the most relevant passages,** not the whole of a long document.
+- **Comparisons cover up to six items.** Beyond that, and for totals over a whole spreadsheet,
+  answers can only use the passages that were found.
+- **Some files are not read:** password-protected Office files, the older `.doc`, `.xls` and
+  `.ppt` formats, charts, and text inside pictures on slides.
+- **"List my PDFs" returns totals,** not the files themselves.
+- **Some folder names are always skipped,** including `data`, `env`, `tmp` and `Temp`. The full
+  lists are `watch.exclude_dirs` and `watch.exclude` in `config.yaml`. Remove a name from them if
+  you keep real files in such a folder.
 
-## The name
+## Completed milestones
 
-From Vannevar Bush's 1945 essay *["As We May Think"](https://www.theatlantic.com/magazine/archive/1945/07/as-we-may-think/303881/)*,
-which imagined the **memex**: a desk that stored everything you'd ever read and let you
-retrieve it by association rather than by index. It took eighty years and a language model,
-but this is roughly that.
+- [x] A harder test collection, with near-duplicate documents and ambiguous questions
+- [x] Numbered citations within answers
+- [x] OCR for scanned PDFs and images
+- [x] An analytics page showing index growth, answer speed and retrieval quality over time
+- [x] Search filters for file type, folder and date
+- [x] Answers within seconds, with the model kept on the graphics card
+- [x] An interface reachable only from this computer
+- [x] Models remembered between visits
+- [x] Search by file name
+- [x] Sources that open with a click
+- [x] Chats saved between visits
+- [x] Indexing in the background, with progress shown
+- [x] PowerPoint, Excel and Jupyter notebooks
+- [x] Questions that compare two or more things
+
+## About the name
+
+The name comes from Vannevar Bush's 1945 essay *["As We May Think"](https://www.theatlantic.com/magazine/archive/1945/07/as-we-may-think/303881/)*,
+which imagined the **memex**: a desk that would store everything its owner had read and let them
+retrieve it by association rather than by index. It took eighty years and a language model, but
+this project is a modest attempt at that idea.
