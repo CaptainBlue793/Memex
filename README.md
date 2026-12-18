@@ -7,7 +7,7 @@
 **Ask questions about your own files, in plain English, entirely on your own machine.**
 
 A local-first RAG system that indexes your documents and answers questions from them —
-with citations, and without sending a single byte to the cloud.
+with citations.
 
 <sub>
 Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 618 tests passing
@@ -37,25 +37,63 @@ in ~15 minutes**, not counting images, which OCR reads at about 0.2 s each. Answ
 ## How it works
 
 ```mermaid
-flowchart LR
-    A[Your files<br/>md · pdf · Office · code · images] --> B[Watcher]
-    B --> C[Parse → Chunk → Embed]
-    C --> D[(ChromaDB<br/>1024-dim vectors)]
-    C --> E[(SQLite<br/>manifest + FTS5)]
+flowchart TB
+    subgraph ING["Indexing a file · ingestion/"]
+        FILES(["📁 <b>Your files</b><br/>PDF · Word · PowerPoint · Excel<br/>notebooks · code · images"])
+        WATCH["<b>Watcher + background run</b><br/>watcher.py · background.py"]
+        PARSE["<b>Read and cut into passages</b><br/>parser.py · ocr.py · chunker.py"]
+        EMBED["<b>Embed</b> · bge-m3<br/>embedder.py"]
+        FILES --> WATCH --> PARSE --> EMBED
+    end
 
-    Q[Your question] --> R{Is the whole message<br/>small talk, or about<br/>the index?}
-    R -->|small talk| CH[Instant reply]
-    R -->|about the index| M[Index stats]
-    R -->|anything else| F{Asks for a file,<br/>and a name matches?}
-    F -->|yes| FL[List of files<br/>click to open]
-    F -->|no| S[Retrieve]
+    subgraph ASK["Answering a question · ui/ + agents/"]
+        YOU(["🙋 <b>You</b>"])
+        CHAT["<b>Chat page</b><br/>app.py · components.py"]
+        ROUTE["<b>Router</b> · router.py<br/>small talk, index stats: instant reply"]
+        FIND["<b>File finder</b> · file_finder.py<br/>a matching name: list of files"]
+        SEARCH["<b>Hybrid search</b><br/>meaning + keywords, top 50<br/>search.py · query_agent.py"]
+        RERANK["<b>Re-rank</b> · bge-reranker-v2-m3<br/>reranker.py"]
+        ANSWER["<b>Write the answer</b> · qwen3:14b<br/>streams into the chat, with citations<br/>summarizer.py"]
+        YOU --> CHAT --> ROUTE
+        ROUTE -->|"a real question"| FIND
+        FIND -->|"no name matches"| SEARCH
+        SEARCH --> RERANK
+        RERANK -->|"best 8–12 passages"| ANSWER
+    end
 
-    D --> S
-    E --> S
-    E --> F
-    S -->|top 50| RR[Re-rank<br/>cross-encoder]
-    RR -->|best 8| SUM[Local LLM<br/>answer + citations]
+    subgraph STORE["Storage · data/ · on this computer"]
+        VEC[("<b>ChromaDB</b><br/>a vector per passage")]
+        MAN[("<b>manifest.db</b><br/>files · passages · keywords")]
+        CHATS[("<b>chats.db</b><br/>saved chats")]
+    end
+
+    EMBED -->|"vectors"| VEC
+    PARSE -->|"text and fingerprint"| MAN
+    SEARCH -.->|"reads"| VEC
+    SEARCH -.->|"reads"| MAN
+    FIND -.->|"reads file names"| MAN
+    ANSWER -.->|"the chat is saved"| CHATS
+    ANSWER ~~~ VEC
+    ANSWER ~~~ MAN
+
+    classDef input fill:#DBEAFE,stroke:#1D4ED8,color:#0B1F44,stroke-width:1.5px
+    classDef process fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
+    classDef storage fill:#FFEDD5,stroke:#C2410C,color:#431407,stroke-width:1.5px
+    classDef model fill:#F3E8FF,stroke:#7E22CE,color:#3B0764,stroke-width:1.5px
+    classDef ui fill:#FEE2E2,stroke:#B91C1C,color:#450A0A,stroke-width:1.5px
+    classDef decision fill:#FEF9C3,stroke:#A16207,color:#422006,stroke-width:1.5px
+    class FILES,YOU input
+    class WATCH,PARSE,SEARCH process
+    class EMBED,RERANK,ANSWER model
+    class VEC,MAN,CHATS storage
+    class CHAT ui
+    class ROUTE,FIND decision
+    style ING fill:#22C55E14,stroke:#22C55E,stroke-dasharray:4 3
+    style ASK fill:#3B82F614,stroke:#3B82F6,stroke-dasharray:4 3
+    style STORE fill:#F9731614,stroke:#F97316,stroke-dasharray:4 3
 ```
+
+<sub>🟦 you and your files · 🟥 interface · 🟨 decides where a question goes · 🟩 processing · 🟪 uses an AI model · 🟧 stored on this computer</sub>
 
 **1 · Watch** — a background watcher walks your folders and reacts to changes as they happen.
 It prunes 41 junk directories (`AppData`, `node_modules`, `.git`, …), refuses to traverse
@@ -89,6 +127,53 @@ on every startup. On a 17,000-image profile that averages about 0.2 s per image.
 **3 · Embed** — each chunk becomes a 1024-dimensional vector via `BAAI/bge-m3`, running on
 the GPU, stored in ChromaDB. A SQLite manifest tracks file hashes so unchanged files are
 never re-embedded.
+
+### What happens to a file
+
+```mermaid
+flowchart TD
+    START(["<b>A new or changed file</b><br/>from a background run or the watcher"])
+    TYPE{"Supported<br/>type?"}
+    HASH["<b>Fingerprint the contents</b><br/>SHA-256"]
+    SAME{"Changed since<br/>last time?"}
+    PARSE["<b>Read the text</b><br/>PDF · Office · notebooks · OCR"]
+    TEXT{"Any text?"}
+    CHUNK["<b>Cut into passages</b><br/>~800 characters each"]
+    EMBED["<b>Embed each passage</b><br/>bge-m3 on the GPU"]
+    IGNORE(["Ignored"])
+    SKIP(["Skipped: nothing to do"])
+    EMPTY[("<b>Recorded as 'no text'</b><br/>so it isn't read again")]
+
+    subgraph SAVE["Saved in this order: closing Memex at any moment loses nothing"]
+        direction TB
+        S1[("<b>1 · New vectors</b><br/>ChromaDB")]
+        S2[("<b>2 · Passages + fingerprint</b><br/>manifest.db, all at once")]
+        S3["<b>3 · Delete the old vectors</b>"]
+        S1 --> S2 --> S3
+    end
+
+    START --> TYPE
+    TYPE -->|no| IGNORE
+    TYPE -->|yes| HASH --> SAME
+    SAME -->|no| SKIP
+    SAME -->|yes| PARSE --> TEXT
+    TEXT -->|no| EMPTY
+    TEXT -->|yes| CHUNK --> EMBED --> S1
+
+    classDef input fill:#DBEAFE,stroke:#1D4ED8,color:#0B1F44,stroke-width:1.5px
+    classDef process fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
+    classDef storage fill:#FFEDD5,stroke:#C2410C,color:#431407,stroke-width:1.5px
+    classDef model fill:#F3E8FF,stroke:#7E22CE,color:#3B0764,stroke-width:1.5px
+    classDef decision fill:#FEF9C3,stroke:#A16207,color:#422006,stroke-width:1.5px
+    classDef stop fill:#F1F5F9,stroke:#64748B,color:#1E293B,stroke-width:1.5px
+    class START input
+    class HASH,PARSE,CHUNK,S3 process
+    class EMBED model
+    class S1,S2,EMPTY storage
+    class TYPE,SAME,TEXT decision
+    class IGNORE,SKIP stop
+    style SAVE fill:#F9731614,stroke:#F97316,stroke-dasharray:4 3
+```
 
 **4 · Retrieve — the part that matters.** Three stages, because one isn't enough:
 
@@ -129,44 +214,159 @@ file runs it. The list of types that open is `OPENABLE` in `utils/open_file.py`.
 
 ```mermaid
 sequenceDiagram
+    autonumber
     actor You
-    participant UI as Streamlit UI
-    participant R as Router
-    participant S as Search (ChromaDB + FTS5)
-    participant X as Re-ranker
-    participant L as Local LLM (Ollama)
+    box Interface
+        participant UI as Streamlit UI
+    end
+    box Answering
+        participant R as Router +<br/>file finder
+        participant S as Hybrid search
+        participant X as Re-ranker
+    end
+    box AI model
+        participant L as qwen3:14b<br/>(Ollama)
+    end
+    box Storage
+        participant D as chats.db +<br/>query log
+    end
 
-    You->>UI: "What about its licence?"
-    UI->>R: Classify
-    R-->>UI: Content question, no file name matches
-    opt Short or refers back ("it", "that")
-        UI->>L: Reword as a standalone query (no thinking)
-        L-->>UI: "What licence does Qdrant use?"
+    You->>UI: "And how does it compare with Paxos?"
+
+    rect rgba(234,179,8,0.12)
+        Note over UI,R: Route
+        UI->>R: What kind of message is this?
+        R-->>UI: A real question, and no file name matches
     end
-    opt Asks about several things ("and", "vs")
-        UI->>L: Split into single questions, each searched for (no thinking)
+
+    rect rgba(168,85,247,0.10)
+        Note over UI,L: Prepare (only when needed, without thinking: ~0.4 s each)
+        opt Refers back to the chat ("it", "that")
+            UI->>L: Reword it to stand on its own
+            L-->>UI: "How does Raft compare with Paxos?"
+        end
+        opt Asks about several things ("and", "vs", "compare")
+            UI->>L: Split it into single questions
+            L-->>UI: "How does Raft work?" · "How does Paxos work?"
+        end
     end
-    UI->>S: Meaning + keyword search
-    S->>X: Top 50 passages
-    X->>L: Best 8 passages + recent chat
-    Note over L: Thinks silently first
-    L-->>You: Answer streams in, with citations
-    UI->>UI: Log timings and scores, never the text
+
+    rect rgba(34,197,94,0.10)
+        Note over UI,X: Search
+        loop Each part, and the whole question
+            UI->>S: Search by meaning + by keywords
+            S->>X: Top 50 passages, merged (RRF)
+            X-->>UI: The best 8
+        end
+        Note over UI: Parts take turns: up to 12 passages
+    end
+
+    rect rgba(59,130,246,0.10)
+        Note over UI,L: Answer
+        UI->>L: Passages + the last 6 messages
+        Note over L: Thinks silently first
+        L-->>You: Answer streams in, citing [1], [2] …
+    end
+
+    rect rgba(249,115,22,0.10)
+        Note over UI,D: Save
+        UI->>D: The chat, and timings (never the text)
+    end
 ```
 
 ### What happens when you open it
 
 ```mermaid
 flowchart TD
-    O[Open or refresh Memex] --> A{Models chosen before,<br/>and ready to use?}
-    A -->|no| SET[Setup<br/>starts on the models in use]
-    A -->|yes| B{Index launched<br/>before?}
-    B -->|no| RDY[Ready to index<br/>waits for your click]
-    B -->|yes| UPD[Chat opens<br/>index catches up in the background]
-    SET -->|Launch Index| UPD
-    RDY -->|Launch Index| UPD
-    UPD --> CHAT[Up to date, with the watcher running]
-    CHAT -->|Change models| SET
+    O(["<b>Open or refresh Memex</b>"])
+    A{"Models chosen before,<br/>and ready to use?"}
+    B{"Index launched<br/>before?"}
+    SET["<b>Setup</b><br/>starts on the models in use"]
+    RDY["<b>Ready to index</b><br/>waits for your click"]
+    UPD["<b>Chat opens at once</b><br/>with your latest chat<br/>index catches up in the background"]
+    CHAT(["<b>Up to date</b><br/>the watcher keeps it current"])
+
+    O --> A
+    A -->|no| SET
+    A -->|yes| B
+    B -->|no| RDY
+    B -->|yes| UPD
+    SET -->|"Launch Index"| UPD
+    RDY -->|"Launch Index"| UPD
+    UPD --> CHAT
+    CHAT -.->|"Change models"| SET
+
+    classDef input fill:#DBEAFE,stroke:#1D4ED8,color:#0B1F44,stroke-width:1.5px
+    classDef process fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
+    classDef ui fill:#FEE2E2,stroke:#B91C1C,color:#450A0A,stroke-width:1.5px
+    classDef decision fill:#FEF9C3,stroke:#A16207,color:#422006,stroke-width:1.5px
+    class O input
+    class A,B decision
+    class SET,RDY ui
+    class UPD,CHAT process
+```
+
+### Where things are stored
+
+Everything lives in `data/`, on your computer. `manifest.db` and ChromaDB together are the index:
+delete them and Memex rebuilds them from your files. Chats can't be rebuilt, so they're kept in a
+file of their own. A passage is linked to its vector by `chroma_id`.
+
+```mermaid
+erDiagram
+    FILES ||--o{ CHUNKS : "is cut into"
+    CHUNKS ||--|| CHUNKS_FTS : "keyword index"
+    CHUNKS ||--|| CHROMA_VECTORS : "same chroma_id"
+    CHATS ||--o{ TURNS : "holds"
+
+    FILES {
+        int id PK
+        text file_path UK "absolute path"
+        text file_hash "SHA-256, empty means read again"
+        text extension
+        int chunk_count "0 means no text"
+        text indexed_at
+    }
+    CHUNKS {
+        int id PK
+        int file_id FK
+        int chunk_index "position in the file"
+        text chroma_id UK
+        int char_count
+    }
+    CHUNKS_FTS {
+        text chroma_id
+        text text "FTS5, BM25 ranking"
+    }
+    CHROMA_VECTORS {
+        text id PK "the chroma_id"
+        vector embedding "1024 numbers"
+        text document "the passage"
+        json metadata "path, name, type"
+    }
+    INDEX_RUNS {
+        int id PK
+        text trigger "startup or manual"
+        text status "completed, interrupted, ..."
+        int files_indexed
+    }
+    QUERY_LOG {
+        int id PK
+        text intent
+        real latency_s
+        real top_score "never the question"
+    }
+    CHATS {
+        int id PK
+        text title "the first question"
+    }
+    TURNS {
+        int id PK
+        int chat_id FK
+        text question
+        json answer "with its sources"
+        text asked_at
+    }
 ```
 
 ## Performance
