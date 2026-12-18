@@ -206,44 +206,22 @@ Memex has two flows that meet in a shared store. **Indexing** reads your files a
 learns about them. **Answering** searches what was saved and writes an answer.
 
 ```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 8}}}%%
 flowchart TB
     subgraph ING["Indexing a file · ingestion/"]
-        FILES(["📁 <b>Your files</b><br/>PDF · Word · PowerPoint · Excel<br/>notebooks · code · images"])
-        WATCH["<b>Watcher + background run</b><br/>watcher.py · background.py"]
-        PARSE["<b>Read and cut into passages</b><br/>parser.py · ocr.py · chunker.py"]
-        EMBED["<b>Embed</b> · bge-m3<br/>embedder.py"]
-        FILES --> WATCH --> PARSE --> EMBED
+        direction LR
+        FILES(["📁 <b>Your files</b>"]) --> WATCH["<b>Watch</b><br/>watcher.py<br/>background.py"] --> PARSE["<b>Read + cut</b><br/>parser.py<br/>chunker.py"] --> EMBED["<b>Embed</b><br/>bge-m3<br/>embedder.py"]
     end
-
-    subgraph ASK["Answering a question · ui/ + agents/"]
-        YOU(["🙋 <b>You</b>"])
-        CHAT["<b>Chat page</b><br/>app.py · components.py"]
-        ROUTE["<b>Router</b> · router.py<br/>small talk, index stats: instant reply"]
-        FIND["<b>File finder</b> · file_finder.py<br/>a matching name: list of files"]
-        SEARCH["<b>Hybrid search</b><br/>meaning + keywords, top 50<br/>search.py · query_agent.py"]
-        RERANK["<b>Re-rank</b> · bge-reranker-v2-m3<br/>reranker.py"]
-        ANSWER["<b>Write the answer</b> · qwen3:14b<br/>streams into the chat, with citations<br/>summarizer.py"]
-        YOU --> CHAT --> ROUTE
-        ROUTE -->|"a real question"| FIND
-        FIND -->|"no name matches"| SEARCH
-        SEARCH --> RERANK
-        RERANK -->|"best 8–12 passages"| ANSWER
-    end
-
     subgraph STORE["Storage · data/ · on this computer"]
-        VEC[("<b>ChromaDB</b><br/>a vector per passage")]
-        MAN[("<b>manifest.db</b><br/>files · passages · keywords")]
-        CHATS[("<b>chats.db</b><br/>saved chats")]
+        direction LR
+        VEC[("<b>ChromaDB</b><br/>vectors")] ~~~ MAN[("<b>manifest.db</b><br/>files · passages<br/>keywords")] ~~~ CHATS[("<b>chats.db</b><br/>saved chats")]
     end
-
-    EMBED -->|"vectors"| VEC
-    PARSE -->|"text and fingerprint"| MAN
-    SEARCH -.->|"reads"| VEC
-    SEARCH -.->|"reads"| MAN
-    FIND -.->|"reads file names"| MAN
-    ANSWER -.->|"the chat is saved"| CHATS
-    ANSWER ~~~ VEC
-    ANSWER ~~~ MAN
+    subgraph ASK["Answering a question · ui/ + agents/"]
+        direction LR
+        CHAT["🙋 <b>Chat page</b><br/>app.py"] --> ROUTE["<b>Router</b><br/>router.py"] --> FIND["<b>File finder</b><br/>file_finder.py"] --> SEARCH["<b>Search + re-rank</b><br/>search.py<br/>reranker.py"] --> ANSWER["<b>Answer</b><br/>qwen3:14b<br/>summarizer.py"]
+    end
+    ING ==>|"vectors, passages and fingerprints"| STORE
+    STORE ==>|"passages and file names are searched"| ASK
 
     classDef input fill:#DBEAFE,stroke:#1D4ED8,color:#0B1F44,stroke-width:1.5px
     classDef process fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
@@ -251,9 +229,10 @@ flowchart TB
     classDef model fill:#F3E8FF,stroke:#7E22CE,color:#3B0764,stroke-width:1.5px
     classDef ui fill:#FEE2E2,stroke:#B91C1C,color:#450A0A,stroke-width:1.5px
     classDef decision fill:#FEF9C3,stroke:#A16207,color:#422006,stroke-width:1.5px
-    class FILES,YOU input
-    class WATCH,PARSE,SEARCH process
-    class EMBED,RERANK,ANSWER model
+    classDef stop fill:#F1F5F9,stroke:#64748B,color:#1E293B,stroke-width:1.5px
+    class FILES input
+    class WATCH,PARSE process
+    class EMBED,SEARCH,ANSWER model
     class VEC,MAN,CHATS storage
     class CHAT ui
     class ROUTE,FIND decision
@@ -336,39 +315,33 @@ file's contents. A file whose fingerprint has not changed is skipped, so unchang
 processed again.
 
 ```mermaid
-flowchart TD
-    START(["<b>A new or changed file</b><br/>from a background run or the watcher"])
-    TYPE{"Supported<br/>type?"}
-    HASH["<b>Fingerprint the contents</b><br/>SHA-256"]
-    SAME{"Changed since<br/>last time?"}
-    PARSE["<b>Read the text</b><br/>PDF · Office · notebooks · OCR"]
-    TEXT{"Any text?"}
-    CHUNK["<b>Cut into passages</b><br/>~800 characters each"]
-    EMBED["<b>Embed each passage</b><br/>bge-m3 on the GPU"]
-    IGNORE(["Ignored"])
-    SKIP(["Skipped: nothing to do"])
-    EMPTY[("<b>Recorded as 'no text'</b><br/>so it isn't read again")]
-
-    subgraph SAVE["Saved in this order: closing Memex at any moment loses nothing"]
-        direction TB
-        S1[("<b>1 · New vectors</b><br/>ChromaDB")]
-        S2[("<b>2 · Passages + fingerprint</b><br/>manifest.db, all at once")]
-        S3["<b>3 · Delete the old vectors</b>"]
-        S1 --> S2 --> S3
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 8}}}%%
+flowchart TB
+    subgraph CHECK["1 · Is there anything to do?"]
+        direction LR
+        START(["<b>New or<br/>changed file</b>"]) --> TYPE{"Supported<br/>type?"}
+        TYPE -->|yes| HASH["<b>Fingerprint</b><br/>SHA-256"] --> SAME{"Changed?"}
+        TYPE -->|no| IGNORE(["Ignored"])
+        SAME -->|no| SKIP(["Skipped"])
     end
-
-    START --> TYPE
-    TYPE -->|no| IGNORE
-    TYPE -->|yes| HASH --> SAME
-    SAME -->|no| SKIP
-    SAME -->|yes| PARSE --> TEXT
-    TEXT -->|no| EMPTY
-    TEXT -->|yes| CHUNK --> EMBED --> S1
+    subgraph READ["2 · Read it"]
+        direction LR
+        PARSE["<b>Read the text</b><br/>PDF · Office<br/>notebooks · OCR"] --> TEXT{"Any<br/>text?"}
+        TEXT -->|yes| CHUNK["<b>Cut into<br/>passages</b><br/>~800 chars"] --> EMBED["<b>Embed</b><br/>bge-m3"]
+        TEXT -->|no| EMPTY[("<b>Recorded as<br/>no text</b>")]
+    end
+    subgraph SAVE["3 · Save it, in an order that survives closing Memex at any moment"]
+        direction LR
+        S1[("<b>1 · New vectors</b><br/>ChromaDB")] --> S2[("<b>2 · Passages +<br/>fingerprint</b><br/>manifest.db")] --> S3["<b>3 · Delete the<br/>old vectors</b>"]
+    end
+    CHECK ==>|"changed"| READ
+    READ ==>|"passages and vectors"| SAVE
 
     classDef input fill:#DBEAFE,stroke:#1D4ED8,color:#0B1F44,stroke-width:1.5px
     classDef process fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
     classDef storage fill:#FFEDD5,stroke:#C2410C,color:#431407,stroke-width:1.5px
     classDef model fill:#F3E8FF,stroke:#7E22CE,color:#3B0764,stroke-width:1.5px
+    classDef ui fill:#FEE2E2,stroke:#B91C1C,color:#450A0A,stroke-width:1.5px
     classDef decision fill:#FEF9C3,stroke:#A16207,color:#422006,stroke-width:1.5px
     classDef stop fill:#F1F5F9,stroke:#64748B,color:#1E293B,stroke-width:1.5px
     class START input
@@ -377,6 +350,8 @@ flowchart TD
     class S1,S2,EMPTY storage
     class TYPE,SAME,TEXT decision
     class IGNORE,SKIP stop
+    style CHECK fill:#EAB30814,stroke:#EAB308,stroke-dasharray:4 3
+    style READ fill:#22C55E14,stroke:#22C55E,stroke-dasharray:4 3
     style SAVE fill:#F9731614,stroke:#F97316,stroke-dasharray:4 3
 ```
 
@@ -422,65 +397,50 @@ it is also told to say that it did not find something, rather than claim that yo
 contain it. The answer appears word by word as it is written.
 
 ```mermaid
+%%{init: {"sequence": {"actorMargin": 24, "width": 120, "boxMargin": 6, "messageMargin": 30}}}%%
 sequenceDiagram
     autonumber
     actor You
-    box Interface
-        participant UI as Streamlit UI
-    end
-    box Answering
-        participant R as Router +<br/>file finder
-        participant S as Hybrid search
-        participant X as Re-ranker
-    end
-    box AI model
-        participant L as qwen3:14b<br/>(Ollama)
-    end
-    box Storage
-        participant D as chats.db +<br/>query log
-    end
+    participant UI as Chat page
+    participant A as Router and<br/>file finder
+    participant S as Search and<br/>re-rank
+    participant L as qwen3:14b
 
-    You->>UI: "And how does it compare with Paxos?"
+    You->>UI: "And how about Paxos?"
 
     rect rgba(234,179,8,0.12)
-        Note over UI,R: Route
-        UI->>R: What kind of message is this?
-        R-->>UI: A real question, and no file name matches
+        Note over UI,A: Route
+        UI->>A: Which kind of message?
+        A-->>UI: A real question, no file name
     end
 
     rect rgba(168,85,247,0.10)
-        Note over UI,L: Prepare (only when needed, without thinking: ~0.4 s each)
-        opt Refers back to the chat ("it", "that")
-            UI->>L: Reword it to stand on its own
-            L-->>UI: "How does Raft compare with Paxos?"
+        Note over UI,L: Prepare (only if needed)
+        opt Refers back ("it", "that")
+            UI->>L: Make it stand on its own
+            L-->>UI: "How does Paxos elect a leader?"
         end
-        opt Asks about several things ("and", "vs", "compare")
-            UI->>L: Split it into single questions
-            L-->>UI: "How does Raft work?" · "How does Paxos work?"
+        opt Asks about several things
+            UI->>L: Split it up
+            L-->>UI: one question per thing
         end
     end
 
     rect rgba(34,197,94,0.10)
-        Note over UI,X: Search
+        Note over UI,S: Search
         loop Each part, and the whole question
-            UI->>S: Search by meaning + by keywords
-            S->>X: Top 50 passages, merged (RRF)
-            X-->>UI: The best 8
+            UI->>S: Meaning + keywords
+            S-->>UI: Best 8 of 50
         end
-        Note over UI: Parts take turns: up to 12 passages
     end
 
     rect rgba(59,130,246,0.10)
         Note over UI,L: Answer
-        UI->>L: Passages + the last 6 messages
-        Note over L: Thinks silently first
-        L-->>You: Answer streams in, citing [1], [2] …
+        UI->>L: Passages + recent chat
+        L-->>You: Streams in, citing [1], [2] …
     end
 
-    rect rgba(249,115,22,0.10)
-        Note over UI,D: Save
-        UI->>D: The chat, and timings (never the text)
-    end
+    Note over UI: The chat is saved<br/>in chats.db
 ```
 
 ### Opening the app
@@ -489,29 +449,25 @@ When Memex starts, it decides whether to show the setup page, wait for you to st
 open the chat straight away.
 
 ```mermaid
-flowchart TD
-    O(["<b>Open or refresh Memex</b>"])
-    A{"Models chosen before,<br/>and ready to use?"}
-    B{"Index launched<br/>before?"}
-    SET["<b>Setup</b><br/>starts on the models in use"]
-    RDY["<b>Ready to index</b><br/>waits for your click"]
-    UPD["<b>Chat opens at once</b><br/>with your latest chat<br/>index catches up in the background"]
-    CHAT(["<b>Up to date</b><br/>the watcher keeps it current"])
-
-    O --> A
-    A -->|no| SET
-    A -->|yes| B
-    B -->|no| RDY
-    B -->|yes| UPD
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 8}}}%%
+flowchart LR
+    O(["<b>Open<br/>Memex</b>"]) --> A{"Models<br/>ready?"}
+    A -->|no| SET["<b>Setup</b><br/>choose models"]
+    A -->|yes| B{"Indexed<br/>before?"}
+    B -->|no| RDY["<b>Ready to index</b><br/>waits for a click"]
+    B -->|yes| UPD["<b>Chat opens</b><br/>latest chat back<br/>index catches up"]
     SET -->|"Launch Index"| UPD
     RDY -->|"Launch Index"| UPD
-    UPD --> CHAT
+    UPD --> CHAT(["<b>Up to date</b><br/>watcher running"])
     CHAT -.->|"Change models"| SET
 
     classDef input fill:#DBEAFE,stroke:#1D4ED8,color:#0B1F44,stroke-width:1.5px
     classDef process fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
+    classDef storage fill:#FFEDD5,stroke:#C2410C,color:#431407,stroke-width:1.5px
+    classDef model fill:#F3E8FF,stroke:#7E22CE,color:#3B0764,stroke-width:1.5px
     classDef ui fill:#FEE2E2,stroke:#B91C1C,color:#450A0A,stroke-width:1.5px
     classDef decision fill:#FEF9C3,stroke:#A16207,color:#422006,stroke-width:1.5px
+    classDef stop fill:#F1F5F9,stroke:#64748B,color:#1E293B,stroke-width:1.5px
     class O input
     class A,B decision
     class SET,RDY ui
@@ -526,7 +482,9 @@ files. Chats cannot be rebuilt, so they are kept in a separate database, `chats.
 in the manifest is linked to its vector in ChromaDB by a shared identifier, `chroma_id`.
 
 ```mermaid
+%%{init: {"er": {"minEntityWidth": 60, "minEntityHeight": 40, "entityPadding": 8, "diagramPadding": 10}}}%%
 erDiagram
+    direction LR
     FILES ||--o{ CHUNKS : "is cut into"
     CHUNKS ||--|| CHUNKS_FTS : "keyword index"
     CHUNKS ||--|| CHROMA_VECTORS : "same chroma_id"
@@ -534,50 +492,50 @@ erDiagram
 
     FILES {
         int id PK
-        text file_path UK "absolute path"
-        text file_hash "SHA-256, empty means read again"
+        text file_path UK
+        text file_hash "SHA-256"
         text extension
-        int chunk_count "0 means no text"
+        int chunk_count
         text indexed_at
     }
     CHUNKS {
         int id PK
         int file_id FK
-        int chunk_index "position in the file"
+        int chunk_index
         text chroma_id UK
         int char_count
     }
     CHUNKS_FTS {
         text chroma_id
-        text text "FTS5, BM25 ranking"
+        text text "FTS5"
     }
     CHROMA_VECTORS {
-        text id PK "the chroma_id"
+        text id PK "chroma_id"
         vector embedding "1024 numbers"
         text document "the passage"
-        json metadata "path, name, type"
+        json metadata
     }
     INDEX_RUNS {
         int id PK
-        text trigger "startup or manual"
-        text status "completed, interrupted, ..."
+        text trigger
+        text status
         int files_indexed
     }
     QUERY_LOG {
         int id PK
         text intent
         real latency_s
-        real top_score "never the question"
+        real top_score
     }
     CHATS {
         int id PK
-        text title "the first question"
+        text title
     }
     TURNS {
         int id PK
         int chat_id FK
         text question
-        json answer "with its sources"
+        json answer
         text asked_at
     }
 ```
