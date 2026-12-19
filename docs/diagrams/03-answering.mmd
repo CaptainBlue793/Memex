@@ -1,0 +1,49 @@
+%%{init: {"sequence": {"actorMargin": 24, "width": 130, "height": 84, "boxMargin": 6, "messageMargin": 30}}}%%
+%% Icons drawn above each participant's name (render.mjs adds them):
+%%icon UI logos:streamlit
+%%icon A tabler:route
+%%icon S devicon:huggingface
+%%icon L logos:ollama
+sequenceDiagram
+    autonumber
+    actor You
+    participant UI as Chat page
+    participant A as Router and<br/>file finder
+    participant S as Search and<br/>re-rank
+    participant L as qwen3:14b
+
+    You->>UI: "And how about Paxos?"
+
+    rect rgba(234,179,8,0.12)
+        Note over UI,A: Route
+        UI->>A: Which kind of message?
+        A-->>UI: A real question, no file name
+    end
+
+    rect rgba(168,85,247,0.10)
+        Note over UI,L: Prepare (only if needed)
+        opt Refers back ("it", "that")
+            UI->>L: Make it stand on its own
+            L-->>UI: "How does Paxos elect a leader?"
+        end
+        opt Asks about several things
+            UI->>L: Split it up
+            L-->>UI: one question per thing
+        end
+    end
+
+    rect rgba(34,197,94,0.10)
+        Note over UI,S: Search
+        loop Each part, and the whole question
+            UI->>S: Meaning + keywords
+            S-->>UI: Best 8 of 50
+        end
+    end
+
+    rect rgba(59,130,246,0.10)
+        Note over UI,L: Answer
+        UI->>L: Passages + recent chat
+        L-->>You: Streams in, citing [1], [2] …
+    end
+
+    Note over UI: The chat is saved<br/>in chats.db

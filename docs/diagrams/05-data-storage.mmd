@@ -1,0 +1,65 @@
+%%{init: {"er": {"minEntityWidth": 60, "minEntityHeight": 40, "entityPadding": 8, "diagramPadding": 10}}}%%
+%% Icons drawn in each table's header (render.mjs adds them): which database holds it.
+%%icon FILES devicon:sqlite
+%%icon CHUNKS devicon:sqlite
+%%icon CHUNKS_FTS devicon:sqlite
+%%icon INDEX_RUNS devicon:sqlite
+%%icon QUERY_LOG devicon:sqlite
+%%icon CHROMA_VECTORS logos:chroma
+%%icon CHATS devicon:sqlite
+%%icon TURNS devicon:sqlite
+erDiagram
+    direction LR
+    FILES ||--o{ CHUNKS : "is cut into"
+    CHUNKS ||--|| CHUNKS_FTS : "keyword index"
+    CHUNKS ||--|| CHROMA_VECTORS : "same chroma_id"
+    CHATS ||--o{ TURNS : "holds"
+
+    FILES {
+        int id PK
+        text file_path UK
+        text file_hash "SHA-256"
+        text extension
+        int chunk_count
+        text indexed_at
+    }
+    CHUNKS {
+        int id PK
+        int file_id FK
+        int chunk_index
+        text chroma_id UK
+        int char_count
+    }
+    CHUNKS_FTS {
+        text chroma_id
+        text text "FTS5"
+    }
+    CHROMA_VECTORS {
+        text id PK "chroma_id"
+        vector embedding "1024 numbers"
+        text document "the passage"
+        json metadata
+    }
+    INDEX_RUNS {
+        int id PK
+        text trigger
+        text status
+        int files_indexed
+    }
+    QUERY_LOG {
+        int id PK
+        text intent
+        real latency_s
+        real top_score
+    }
+    CHATS {
+        int id PK
+        text title
+    }
+    TURNS {
+        int id PK
+        int chat_id FK
+        text question
+        json answer
+        text asked_at
+    }

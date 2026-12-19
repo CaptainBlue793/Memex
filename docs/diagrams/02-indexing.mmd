@@ -1,0 +1,32 @@
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 10}}}%%
+flowchart TB
+    subgraph CHECK["1 · Is there anything to do?"]
+        direction LR
+        START(["{icon:tabler:file-plus}<b>New or<br/>changed file</b>"]) --> TYPE{"Supported<br/>type?"}
+        TYPE -->|yes| HASH["{icon:tabler:fingerprint}<b>Fingerprint</b><br/>SHA-256"] --> SAME{"Changed?"}
+        TYPE -->|no| IGNORE(["Ignored"])
+        SAME -->|no| SKIP(["Skipped"])
+    end
+    subgraph READ["2 · Read it"]
+        direction LR
+        PARSE["{icon:tabler:file-text}<b>Read the text</b><br/>PDF · Office<br/>notebooks · OCR"] --> TEXT{"Any<br/>text?"}
+        TEXT -->|yes| CHUNK["{icon:tabler:scissors}<b>Cut into<br/>passages</b><br/>~800 chars"] --> EMBED["{icon:devicon:huggingface}<b>Embed</b><br/>bge-m3"]
+        TEXT -->|no| EMPTY[("{icon:logos:sqlite}<b>Recorded as<br/>no text</b>")]
+    end
+    subgraph SAVE["3 · Save it, in an order that survives closing Memex at any moment"]
+        direction LR
+        S1[("{icon:logos:chroma}<b>1 · New vectors</b><br/>ChromaDB")] --> S2[("{icon:logos:sqlite}<b>2 · Passages +<br/>fingerprint</b><br/>manifest.db")] --> S3["{icon:tabler:trash}<b>3 · Delete the<br/>old vectors</b>"]
+    end
+    CHECK ==>|"changed"| READ
+    READ ==>|"passages and vectors"| SAVE
+
+%%include classes.mmd
+    class START input
+    class HASH,PARSE,CHUNK,S3 process
+    class EMBED model
+    class S1,S2,EMPTY storage
+    class TYPE,SAME,TEXT decision
+    class IGNORE,SKIP stop
+    style CHECK fill:#EAB30814,stroke:#EAB308,stroke-dasharray:4 3
+    style READ fill:#22C55E14,stroke:#22C55E,stroke-dasharray:4 3
+    style SAVE fill:#F9731614,stroke:#F97316,stroke-dasharray:4 3

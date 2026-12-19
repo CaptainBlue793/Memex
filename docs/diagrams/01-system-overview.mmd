@@ -1,0 +1,27 @@
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 10}}}%%
+flowchart TB
+    subgraph ING["Indexing a file · ingestion/"]
+        direction LR
+        FILES(["{icon:tabler:folders}<b>Your files</b>"]) --> WATCH["{icon:tabler:eye}<b>Watch</b><br/>watcher.py<br/>background.py"] --> PARSE["{icon:tabler:file-text}<b>Read + cut</b><br/>parser.py<br/>chunker.py"] --> EMBED["{icon:devicon:huggingface}<b>Embed</b><br/>bge-m3<br/>embedder.py"]
+    end
+    subgraph STORE["Storage · data/ · on this computer"]
+        direction LR
+        VEC[("{icon:logos:chroma}<b>ChromaDB</b><br/>vectors")] ~~~ MAN[("{icon:logos:sqlite}<b>manifest.db</b><br/>files · passages<br/>keywords")] ~~~ CHATS[("{icon:logos:sqlite}<b>chats.db</b><br/>saved chats")]
+    end
+    subgraph ASK["Answering a question · ui/ + agents/"]
+        direction LR
+        CHAT["{icon:logos:streamlit}<b>Chat page</b><br/>app.py"] --> ROUTE["{icon:tabler:route}<b>Router</b><br/>router.py"] --> FIND["{icon:tabler:file-search}<b>File finder</b><br/>file_finder.py"] --> SEARCH["{icon:devicon:huggingface}<b>Search + re-rank</b><br/>search.py<br/>reranker.py"] --> ANSWER["{icon:logos:ollama}<b>Answer</b><br/>qwen3:14b<br/>summarizer.py"]
+    end
+    ING ==>|"vectors, passages and fingerprints"| STORE
+    STORE ==>|"passages and file names are searched"| ASK
+
+%%include classes.mmd
+    class FILES input
+    class WATCH,PARSE process
+    class EMBED,SEARCH,ANSWER model
+    class VEC,MAN,CHATS storage
+    class CHAT ui
+    class ROUTE,FIND decision
+    style ING fill:#22C55E14,stroke:#22C55E,stroke-dasharray:4 3
+    style ASK fill:#3B82F614,stroke:#3B82F6,stroke-dasharray:4 3
+    style STORE fill:#F9731614,stroke:#F97316,stroke-dasharray:4 3

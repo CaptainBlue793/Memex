@@ -47,3 +47,6 @@ Thumbs.db
 # ui/components._sync_logo_asset() at startup. images/ is the canonical copy;
 # this one is a build artifact and would just be a duplicate in the repo.
 ui/static/brain.png
+
+# Diagram renderer packages (docs/diagrams/package.json lists them; npm install restores them)
+docs/diagrams/node_modules/

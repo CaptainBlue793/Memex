@@ -205,43 +205,12 @@ answer.
 Memex has two flows that meet in a shared store. **Indexing** reads your files and saves what it
 learns about them. **Answering** searches what was saved and writes an answer.
 
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 8}}}%%
-flowchart TB
-    subgraph ING["Indexing a file · ingestion/"]
-        direction LR
-        FILES(["📁 <b>Your files</b>"]) --> WATCH["<b>Watch</b><br/>watcher.py<br/>background.py"] --> PARSE["<b>Read + cut</b><br/>parser.py<br/>chunker.py"] --> EMBED["<b>Embed</b><br/>bge-m3<br/>embedder.py"]
-    end
-    subgraph STORE["Storage · data/ · on this computer"]
-        direction LR
-        VEC[("<b>ChromaDB</b><br/>vectors")] ~~~ MAN[("<b>manifest.db</b><br/>files · passages<br/>keywords")] ~~~ CHATS[("<b>chats.db</b><br/>saved chats")]
-    end
-    subgraph ASK["Answering a question · ui/ + agents/"]
-        direction LR
-        CHAT["🙋 <b>Chat page</b><br/>app.py"] --> ROUTE["<b>Router</b><br/>router.py"] --> FIND["<b>File finder</b><br/>file_finder.py"] --> SEARCH["<b>Search + re-rank</b><br/>search.py<br/>reranker.py"] --> ANSWER["<b>Answer</b><br/>qwen3:14b<br/>summarizer.py"]
-    end
-    ING ==>|"vectors, passages and fingerprints"| STORE
-    STORE ==>|"passages and file names are searched"| ASK
-
-    classDef input fill:#DBEAFE,stroke:#1D4ED8,color:#0B1F44,stroke-width:1.5px
-    classDef process fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
-    classDef storage fill:#FFEDD5,stroke:#C2410C,color:#431407,stroke-width:1.5px
-    classDef model fill:#F3E8FF,stroke:#7E22CE,color:#3B0764,stroke-width:1.5px
-    classDef ui fill:#FEE2E2,stroke:#B91C1C,color:#450A0A,stroke-width:1.5px
-    classDef decision fill:#FEF9C3,stroke:#A16207,color:#422006,stroke-width:1.5px
-    classDef stop fill:#F1F5F9,stroke:#64748B,color:#1E293B,stroke-width:1.5px
-    class FILES input
-    class WATCH,PARSE process
-    class EMBED,SEARCH,ANSWER model
-    class VEC,MAN,CHATS storage
-    class CHAT ui
-    class ROUTE,FIND decision
-    style ING fill:#22C55E14,stroke:#22C55E,stroke-dasharray:4 3
-    style ASK fill:#3B82F614,stroke:#3B82F6,stroke-dasharray:4 3
-    style STORE fill:#F9731614,stroke:#F97316,stroke-dasharray:4 3
-```
+<p align="center">
+  <img src="images/diagrams/01-system-overview.svg" alt="System overview: files are watched, read, cut into passages and embedded with bge-m3 into ChromaDB and the SQLite manifest; questions go from the Streamlit chat page through the router, file finder and search with re-ranking to qwen3:14b in Ollama">
+</p>
 
 <sub>🟦 you and your files · 🟥 interface · 🟨 decides where a question goes · 🟩 processing · 🟪 uses an AI model · 🟧 stored on this computer</sub>
+<br><sub>Icons mark the technology in each step: Streamlit for the interface, Hugging Face for the <code>bge</code> models, ChromaDB and SQLite for storage, and Ollama for <code>qwen3:14b</code>. The diagrams are drawn from the sources in <a href="docs/diagrams/"><code>docs/diagrams/</code></a>.</sub>
 
 ### Components
 
@@ -314,46 +283,9 @@ which is what makes it possible to search by meaning. The vectors are stored in 
 file's contents. A file whose fingerprint has not changed is skipped, so unchanged files are never
 processed again.
 
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 8}}}%%
-flowchart TB
-    subgraph CHECK["1 · Is there anything to do?"]
-        direction LR
-        START(["<b>New or<br/>changed file</b>"]) --> TYPE{"Supported<br/>type?"}
-        TYPE -->|yes| HASH["<b>Fingerprint</b><br/>SHA-256"] --> SAME{"Changed?"}
-        TYPE -->|no| IGNORE(["Ignored"])
-        SAME -->|no| SKIP(["Skipped"])
-    end
-    subgraph READ["2 · Read it"]
-        direction LR
-        PARSE["<b>Read the text</b><br/>PDF · Office<br/>notebooks · OCR"] --> TEXT{"Any<br/>text?"}
-        TEXT -->|yes| CHUNK["<b>Cut into<br/>passages</b><br/>~800 chars"] --> EMBED["<b>Embed</b><br/>bge-m3"]
-        TEXT -->|no| EMPTY[("<b>Recorded as<br/>no text</b>")]
-    end
-    subgraph SAVE["3 · Save it, in an order that survives closing Memex at any moment"]
-        direction LR
-        S1[("<b>1 · New vectors</b><br/>ChromaDB")] --> S2[("<b>2 · Passages +<br/>fingerprint</b><br/>manifest.db")] --> S3["<b>3 · Delete the<br/>old vectors</b>"]
-    end
-    CHECK ==>|"changed"| READ
-    READ ==>|"passages and vectors"| SAVE
-
-    classDef input fill:#DBEAFE,stroke:#1D4ED8,color:#0B1F44,stroke-width:1.5px
-    classDef process fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
-    classDef storage fill:#FFEDD5,stroke:#C2410C,color:#431407,stroke-width:1.5px
-    classDef model fill:#F3E8FF,stroke:#7E22CE,color:#3B0764,stroke-width:1.5px
-    classDef ui fill:#FEE2E2,stroke:#B91C1C,color:#450A0A,stroke-width:1.5px
-    classDef decision fill:#FEF9C3,stroke:#A16207,color:#422006,stroke-width:1.5px
-    classDef stop fill:#F1F5F9,stroke:#64748B,color:#1E293B,stroke-width:1.5px
-    class START input
-    class HASH,PARSE,CHUNK,S3 process
-    class EMBED model
-    class S1,S2,EMPTY storage
-    class TYPE,SAME,TEXT decision
-    class IGNORE,SKIP stop
-    style CHECK fill:#EAB30814,stroke:#EAB308,stroke-dasharray:4 3
-    style READ fill:#22C55E14,stroke:#22C55E,stroke-dasharray:4 3
-    style SAVE fill:#F9731614,stroke:#F97316,stroke-dasharray:4 3
-```
+<p align="center">
+  <img src="images/diagrams/02-indexing.svg" alt="Indexing a file: check the type and SHA-256 fingerprint, read the text, cut it into passages, embed them, then save new vectors to ChromaDB, passages and fingerprint to manifest.db, and delete the old vectors">
+</p>
 
 ### Answering a question
 
@@ -396,83 +328,18 @@ passages and to cite them by number. Because it sees only the passages that the 
 it is also told to say that it did not find something, rather than claim that your files do not
 contain it. The answer appears word by word as it is written.
 
-```mermaid
-%%{init: {"sequence": {"actorMargin": 24, "width": 120, "boxMargin": 6, "messageMargin": 30}}}%%
-sequenceDiagram
-    autonumber
-    actor You
-    participant UI as Chat page
-    participant A as Router and<br/>file finder
-    participant S as Search and<br/>re-rank
-    participant L as qwen3:14b
-
-    You->>UI: "And how about Paxos?"
-
-    rect rgba(234,179,8,0.12)
-        Note over UI,A: Route
-        UI->>A: Which kind of message?
-        A-->>UI: A real question, no file name
-    end
-
-    rect rgba(168,85,247,0.10)
-        Note over UI,L: Prepare (only if needed)
-        opt Refers back ("it", "that")
-            UI->>L: Make it stand on its own
-            L-->>UI: "How does Paxos elect a leader?"
-        end
-        opt Asks about several things
-            UI->>L: Split it up
-            L-->>UI: one question per thing
-        end
-    end
-
-    rect rgba(34,197,94,0.10)
-        Note over UI,S: Search
-        loop Each part, and the whole question
-            UI->>S: Meaning + keywords
-            S-->>UI: Best 8 of 50
-        end
-    end
-
-    rect rgba(59,130,246,0.10)
-        Note over UI,L: Answer
-        UI->>L: Passages + recent chat
-        L-->>You: Streams in, citing [1], [2] …
-    end
-
-    Note over UI: The chat is saved<br/>in chats.db
-```
+<p align="center">
+  <img src="images/diagrams/03-answering.svg" alt="Answering a question: the chat page routes the message, has qwen3:14b rewrite or split it if needed, searches each part with re-ranking, then streams an answer with citations">
+</p>
 
 ### Opening the app
 
 When Memex starts, it decides whether to show the setup page, wait for you to start indexing, or
 open the chat straight away.
 
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 8}}}%%
-flowchart LR
-    O(["<b>Open<br/>Memex</b>"]) --> A{"Models<br/>ready?"}
-    A -->|no| SET["<b>Setup</b><br/>choose models"]
-    A -->|yes| B{"Indexed<br/>before?"}
-    B -->|no| RDY["<b>Ready to index</b><br/>waits for a click"]
-    B -->|yes| UPD["<b>Chat opens</b><br/>latest chat back<br/>index catches up"]
-    SET -->|"Launch Index"| UPD
-    RDY -->|"Launch Index"| UPD
-    UPD --> CHAT(["<b>Up to date</b><br/>watcher running"])
-    CHAT -.->|"Change models"| SET
-
-    classDef input fill:#DBEAFE,stroke:#1D4ED8,color:#0B1F44,stroke-width:1.5px
-    classDef process fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
-    classDef storage fill:#FFEDD5,stroke:#C2410C,color:#431407,stroke-width:1.5px
-    classDef model fill:#F3E8FF,stroke:#7E22CE,color:#3B0764,stroke-width:1.5px
-    classDef ui fill:#FEE2E2,stroke:#B91C1C,color:#450A0A,stroke-width:1.5px
-    classDef decision fill:#FEF9C3,stroke:#A16207,color:#422006,stroke-width:1.5px
-    classDef stop fill:#F1F5F9,stroke:#64748B,color:#1E293B,stroke-width:1.5px
-    class O input
-    class A,B decision
-    class SET,RDY ui
-    class UPD,CHAT process
-```
+<p align="center">
+  <img src="images/diagrams/04-startup.svg" alt="Opening the app: setup if the models are not ready, wait for Launch Index if nothing was indexed, otherwise open the chat while the index catches up">
+</p>
 
 ### Data storage
 
@@ -481,64 +348,9 @@ and ChromaDB together form the index. Both can be deleted, and Memex rebuilds th
 files. Chats cannot be rebuilt, so they are kept in a separate database, `chats.db`. Each passage
 in the manifest is linked to its vector in ChromaDB by a shared identifier, `chroma_id`.
 
-```mermaid
-%%{init: {"er": {"minEntityWidth": 60, "minEntityHeight": 40, "entityPadding": 8, "diagramPadding": 10}}}%%
-erDiagram
-    direction LR
-    FILES ||--o{ CHUNKS : "is cut into"
-    CHUNKS ||--|| CHUNKS_FTS : "keyword index"
-    CHUNKS ||--|| CHROMA_VECTORS : "same chroma_id"
-    CHATS ||--o{ TURNS : "holds"
-
-    FILES {
-        int id PK
-        text file_path UK
-        text file_hash "SHA-256"
-        text extension
-        int chunk_count
-        text indexed_at
-    }
-    CHUNKS {
-        int id PK
-        int file_id FK
-        int chunk_index
-        text chroma_id UK
-        int char_count
-    }
-    CHUNKS_FTS {
-        text chroma_id
-        text text "FTS5"
-    }
-    CHROMA_VECTORS {
-        text id PK "chroma_id"
-        vector embedding "1024 numbers"
-        text document "the passage"
-        json metadata
-    }
-    INDEX_RUNS {
-        int id PK
-        text trigger
-        text status
-        int files_indexed
-    }
-    QUERY_LOG {
-        int id PK
-        text intent
-        real latency_s
-        real top_score
-    }
-    CHATS {
-        int id PK
-        text title
-    }
-    TURNS {
-        int id PK
-        int chat_id FK
-        text question
-        json answer
-        text asked_at
-    }
-```
+<p align="center">
+  <img src="images/diagrams/05-data-storage.svg" alt="Data storage: the files, chunks, keyword index, index runs and query log tables in manifest.db, the passage vectors in ChromaDB linked by chroma_id, and chats with their turns in chats.db">
+</p>
 
 ## Privacy and security
 
