@@ -35,10 +35,11 @@ TOKENS: dict[str, str] = {
 }
 
 
-def stylesheet(sans: str = "Inter", mono: str = "Fira Code") -> str:
+def stylesheet(sans: str = "Inter", mono: str = "Fira Code", check_icon: str | None = None) -> str:
     """The QSS for the whole wizard. Widgets are picked out by objectName and dynamic properties."""
     t = TOKENS
-    return f"""
+    tick = (f"QCheckBox::indicator:checked {{ image: url({check_icon}); }}\n" if check_icon else "")
+    return tick + f"""
 * {{ font-family: "{sans}"; font-size: 13px; color: {t['text']}; }}
 QWidget#window {{ background: {t['bg']}; }}
 QWidget#body, QStackedWidget, QStackedWidget > QWidget {{ background: {t['bg']}; }}

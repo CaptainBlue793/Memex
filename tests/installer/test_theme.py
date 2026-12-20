@@ -33,3 +33,10 @@ def test_stylesheet_styles_the_named_widgets():
                      '#pill[status="block"]', '#card[selected="true"]', "QLineEdit",
                      "QCheckBox::indicator:checked"):
         assert selector in qss, selector
+
+
+def test_ticked_boxes_show_a_check_mark():
+    qss = stylesheet(check_icon="C:/x/check.svg")
+    assert "image: url(C:/x/check.svg)" in qss
+    svg = (REPO / "installer" / "assets" / "check.svg").read_text(encoding="utf-8")
+    assert TOKENS["on-accent"] in svg
