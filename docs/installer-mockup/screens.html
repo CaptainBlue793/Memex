@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Memex installer — approved screens</title>
+<style>body{background:#0b0d12;color:#dfe4e9;font-family:Inter,"Segoe UI",system-ui,sans-serif;padding:24px 32px}h2{margin:0 0 4px}.subtitle{color:#9da6b0}code{font-family:"Fira Code",monospace}</style></head><body>
+<style>
+  .mx{--bg:#000;--panel:#161b22;--card:#1d242d;--track:#29323d;--border:#2e3843;--border-strong:#43505f;
+      --heading:#f3f5f7;--text:#dfe4e9;--dim:#bec6ce;--muted:#9da6b0;--faint:#86909a;
+      --a1:#a7f3e6;--a3:#2ecdb8;--a4:#14a294;--a-soft:rgba(46,205,184,.38);--a-tint:#0f2a28;--a-edge:#1d4a45;--on-a:#0f1215;
+      --ok-bg:#12281a;--ok-fg:#62d96f;--ok-edge:#204a2b;--busy-bg:#2b2410;--busy-fg:#f0c53f;--busy-edge:#4c3d14;
+      --title:linear-gradient(100deg,var(--a1) 0%,var(--a3) 50%,var(--a4) 100%)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:14px}
+  .lbl{font-size:12px;opacity:.65;margin:0 0 6px 2px}
+  .w{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:12px;overflow:hidden;
+     box-shadow:0 10px 32px rgba(0,0,0,.55);font-family:Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-size:13px}
+  .tb{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--border);color:var(--muted);font-size:12px}
+  .tb img{width:16px;height:16px}.tb .x{margin-left:auto;letter-spacing:8px}
+  .body{display:flex;height:330px}
+  .rail{width:132px;flex:none;background:var(--panel);border-right:1px solid var(--border);padding:14px 0}
+  .rail .brand{display:flex;align-items:center;gap:8px;padding:0 14px 14px;color:var(--heading);font-weight:600}
+  .rail .brand img{width:22px;height:22px}
+  .st{padding:6px 14px;color:var(--faint);font-size:12.5px;border-left:2px solid transparent}
+  .st.done{color:var(--dim)}.st.done::before{content:"✓ ";color:var(--ok-fg)}
+  .st.on{color:var(--a3);font-weight:600;border-left-color:var(--a3);background:rgba(46,205,184,.10)}
+  .main{flex:1;display:flex;flex-direction:column;padding:18px 20px}
+  .h{font-size:18px;font-weight:700;background:var(--title);-webkit-background-clip:text;background-clip:text;color:transparent;width:fit-content;margin-bottom:4px}
+  .sub{color:var(--muted);margin-bottom:12px;line-height:1.45}
+  .row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)}
+  .row:last-child{border:0}.row .k{color:var(--muted)}
+  .pill{font-size:11px;padding:2px 8px;border-radius:999px;margin-left:8px;border:1px solid}
+  .ok{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-edge)}
+  .busy{background:var(--busy-bg);color:var(--busy-fg);border-color:var(--busy-edge)}
+  .foot{margin-top:auto;display:flex;justify-content:flex-end;gap:8px;padding-top:12px}
+  .btn{padding:6px 18px;border-radius:8px;font-weight:600;font-size:12.5px;border:1px solid var(--border-strong);background:var(--card);color:var(--text)}
+  .btn.pri{background:var(--a3);color:var(--on-a);border-color:var(--a3)}
+  .mono{font-family:"Fira Code",ui-monospace,monospace;font-size:11.5px}
+  .tier{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:9px 11px;margin-bottom:7px;display:flex;justify-content:space-between;align-items:center}
+  .tier.sel{background:var(--a-tint);border-color:var(--a-edge)}
+  .tier .t{font-weight:600;color:var(--heading)}.tier .d{color:var(--muted);font-size:11.5px}
+  .tier .r{color:var(--a3);font-size:11px;font-weight:600}
+  .field{display:flex;gap:6px;margin:4px 0 10px}
+  .inp{flex:1;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:6px 9px;color:var(--text)}
+  .meter{height:6px;border-radius:3px;background:var(--track);overflow:hidden;margin:4px 0 9px}
+  .meter i{display:block;height:100%;background:var(--a4)}
+  .dl{display:flex;justify-content:space-between;font-size:12px}
+  .dl .s{color:var(--muted)}
+  .chk{display:flex;align-items:center;gap:8px;margin:7px 0}
+  .box{width:15px;height:15px;border-radius:4px;background:var(--a3);color:var(--on-a);font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:800}
+  .req li{margin:3px 0;color:var(--dim)}
+</style>
+
+<h2>Classic wizard, in the Memex theme</h2>
+<p class="subtitle">All six screens, using the tokens from <code>ui/styles.py</code>: true-black ground, slate panels, the turquoise accent, gradient on the titles only, and the app's green/amber status pills. Tell me in the terminal what to change on any screen.</p>
+
+<div class="mx grid">
+
+<!-- 1 Welcome -->
+<div><div class="lbl">1 · Welcome</div>
+<div class="w"><div class="tb"><img src="brain.png">Memex Setup<span class="x">— ▢ ✕</span></div>
+<div class="body">
+  <div class="rail"><div class="brand"><img src="brain.png">Memex</div>
+    <div class="st on">Welcome</div><div class="st">System check</div><div class="st">Setup</div><div class="st">Location</div><div class="st">Download</div><div class="st">Finish</div></div>
+  <div class="main">
+    <div class="h">Welcome to Memex</div>
+    <div class="sub">Ask questions about your own files in plain English, and get answers that cite their sources. Everything runs on your own computer.</div>
+    <div style="color:var(--heading);font-weight:600;margin-bottom:2px">You'll need</div>
+    <ul class="req" style="margin:0;padding-left:18px">
+      <li>An NVIDIA GPU with 8 GB+ of memory</li>
+      <li>A recent NVIDIA driver (no CUDA Toolkit needed)</li>
+      <li>16 GB RAM · about 20 GB free disk</li>
+      <li>Windows 10/11 or Ubuntu 22.04+</li>
+    </ul>
+    <div class="foot"><span class="btn">Cancel</span><span class="btn pri">Next</span></div>
+  </div></div></div></div>
+
+<!-- 2 System check -->
+<div><div class="lbl">2 · System check</div>
+<div class="w"><div class="tb"><img src="brain.png">Memex Setup<span class="x">— ▢ ✕</span></div>
+<div class="body">
+  <div class="rail"><div class="brand"><img src="brain.png">Memex</div>
+    <div class="st done">Welcome</div><div class="st on">System check</div><div class="st">Setup</div><div class="st">Location</div><div class="st">Download</div><div class="st">Finish</div></div>
+  <div class="main">
+    <div class="h">Checking your computer</div>
+    <div class="sub">Everything Memex needs is here.</div>
+    <div class="row"><span class="k">GPU</span><span>NVIDIA GeForce RTX 5070 Ti<span class="pill ok">OK</span></span></div>
+    <div class="row"><span class="k">GPU memory</span><span>16 GB<span class="pill ok">OK</span></span></div>
+    <div class="row"><span class="k">Driver</span><span class="mono">621.47<span class="pill ok">OK</span></span></div>
+    <div class="row"><span class="k">RAM</span><span>31 GB<span class="pill ok">OK</span></span></div>
+    <div class="row"><span class="k">Free disk (C:)</span><span>231 GB<span class="pill ok">OK</span></span></div>
+    <div class="row"><span class="k">Ollama</span><span>Not installed<span class="pill busy">Will install</span></span></div>
+    <div class="foot"><span class="btn">Back</span><span class="btn pri">Next</span></div>
+  </div></div></div></div>
+
+<!-- 3 Recommended setup -->
+<div><div class="lbl">3 · Recommended setup</div>
+<div class="w"><div class="tb"><img src="brain.png">Memex Setup<span class="x">— ▢ ✕</span></div>
+<div class="body">
+  <div class="rail"><div class="brand"><img src="brain.png">Memex</div>
+    <div class="st done">Welcome</div><div class="st done">System check</div><div class="st on">Setup</div><div class="st">Location</div><div class="st">Download</div><div class="st">Finish</div></div>
+  <div class="main">
+    <div class="h">Pick your answer model</div>
+    <div class="sub">Your 16 GB GPU can run the largest one. Smaller is faster, larger answers better.</div>
+    <div class="tier sel"><div><div class="t">qwen3:14b</div><div class="d">Best answers · needs 16 GB · ~9 GB download</div></div><span class="r">RECOMMENDED</span></div>
+    <div class="tier"><div><div class="t">qwen3:8b</div><div class="d">Balanced · needs 12 GB · ~5 GB download</div></div></div>
+    <div class="tier"><div><div class="t">qwen3:4b</div><div class="d">Fastest · needs 8 GB · ~2.5 GB download</div></div></div>
+    <div style="color:var(--faint);font-size:11.5px">Search models (bge-m3 + reranker, ~4.5 GB) are the same for everyone.</div>
+    <div class="foot"><span class="btn">Back</span><span class="btn pri">Next</span></div>
+  </div></div></div></div>
+
+<!-- 4 Location -->
+<div><div class="lbl">4 · Choose location</div>
+<div class="w"><div class="tb"><img src="brain.png">Memex Setup<span class="x">— ▢ ✕</span></div>
+<div class="body">
+  <div class="rail"><div class="brand"><img src="brain.png">Memex</div>
+    <div class="st done">Welcome</div><div class="st done">System check</div><div class="st done">Setup</div><div class="st on">Location</div><div class="st">Download</div><div class="st">Finish</div></div>
+  <div class="main">
+    <div class="h">Where should Memex go?</div>
+    <div class="sub">The app and your data live apart, so updating or reinstalling never touches your index.</div>
+    <div style="color:var(--heading);font-weight:600">App and models</div>
+    <div class="field"><span class="inp mono">C:\Users\StarBlue\AppData\Local\Programs\Memex</span><span class="btn">Browse…</span></div>
+    <div style="color:var(--heading);font-weight:600">Your index and data</div>
+    <div class="field"><span class="inp mono">C:\Users\StarBlue\AppData\Local\Memex\data</span><span class="btn">Browse…</span></div>
+    <div class="dl"><span class="s">Space needed</span><span>~18 GB</span></div>
+    <div class="dl"><span class="s">Space free on C:</span><span style="color:var(--ok-fg)">231 GB</span></div>
+    <div class="foot"><span class="btn">Back</span><span class="btn pri">Install</span></div>
+  </div></div></div></div>
+
+<!-- 5 Downloading -->
+<div><div class="lbl">5 · Downloading</div>
+<div class="w"><div class="tb"><img src="brain.png">Memex Setup<span class="x">— ▢ ✕</span></div>
+<div class="body">
+  <div class="rail"><div class="brand"><img src="brain.png">Memex</div>
+    <div class="st done">Welcome</div><div class="st done">System check</div><div class="st done">Setup</div><div class="st done">Location</div><div class="st on">Download</div><div class="st">Finish</div></div>
+  <div class="main">
+    <div class="h">Installing Memex</div>
+    <div class="sub">8.1 of 17.8 GB · 48 MB/s · about 3 min left</div>
+    <div class="dl"><span>Python and libraries</span><span class="s">Done</span></div><div class="meter"><i style="width:100%"></i></div>
+    <div class="dl"><span>Ollama</span><span class="s">Done</span></div><div class="meter"><i style="width:100%"></i></div>
+    <div class="dl"><span>qwen3:14b</span><span class="s">5.8 / 9.3 GB</span></div><div class="meter"><i style="width:62%"></i></div>
+    <div class="dl"><span>bge-m3 (search)</span><span class="s">Waiting</span></div><div class="meter"><i style="width:0"></i></div>
+    <div class="dl"><span>bge-reranker (search)</span><span class="s">Waiting</span></div><div class="meter"><i style="width:0"></i></div>
+    <div class="foot"><span class="btn">Pause</span><span class="btn">Cancel</span></div>
+  </div></div></div></div>
+
+<!-- 6 Finish -->
+<div><div class="lbl">6 · Finish</div>
+<div class="w"><div class="tb"><img src="brain.png">Memex Setup<span class="x">— ▢ ✕</span></div>
+<div class="body">
+  <div class="rail"><div class="brand"><img src="brain.png">Memex</div>
+    <div class="st done">Welcome</div><div class="st done">System check</div><div class="st done">Setup</div><div class="st done">Location</div><div class="st done">Download</div><div class="st on">Finish</div></div>
+  <div class="main">
+    <div class="h">Memex is ready</div>
+    <div class="sub">It opens in your browser. The first thing it asks is which folders to read.</div>
+    <div class="chk"><span class="box">✓</span>Create a desktop shortcut</div>
+    <div class="chk"><span class="box">✓</span>Add to the Start menu</div>
+    <div class="chk"><span class="box">✓</span>Launch Memex now</div>
+    <div class="row" style="margin-top:8px;border:0"><span class="k">Answer model</span><span class="mono">qwen3:14b</span></div>
+    <div class="foot"><span class="btn pri">Finish</span></div>
+  </div></div></div></div>
+
+</div>
+<p class="subtitle" style="margin-top:18px">Hardware values are your real machine. Download sizes are estimates.</p>
+
+</body></html>

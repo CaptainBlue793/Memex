@@ -103,7 +103,7 @@ Classic setup wizard in the Memex "ink" theme: the colour tokens from `ui/styles
 (true-black ground, `--panel` step rail, turquoise `--accent-3` primary buttons,
 gradient text on the screen title only, the app's green/amber/red status pills), Inter
 for text, Fira Code for paths and versions, the Memex logo in the title bar and rail.
-Mockup: `.superpowers/brainstorm/726-1797744928/content/installer-classic-memex.html`.
+Mockup: `docs/installer-mockup/screens.html` (open it in a browser).
 
 1. **Welcome** — README tagline; the requirements list. *Cancel / Next.*
 2. **System check** — one row per check from the table above, each with a status pill.
