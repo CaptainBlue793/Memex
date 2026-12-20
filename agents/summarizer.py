@@ -176,6 +176,13 @@ class Summarizer:
         temperature = cfg.get("temperature", 0.2)
         max_tokens = cfg.get("max_tokens", 1024)
         num_ctx = cfg.get("num_ctx", 12288)
+        env_ctx = os.getenv("OLLAMA_NUM_CTX")
+        if env_ctx:
+            # Written by the installer for the GPU's tier, like OLLAMA_MODEL.
+            try:
+                num_ctx = int(env_ctx)
+            except ValueError:
+                log.warning(f"OLLAMA_NUM_CTX={env_ctx!r} is not a number — using {num_ctx}")
         think = bool(cfg.get("think", True))
 
         log.info(

@@ -97,6 +97,19 @@ class TestOllamaRequests:
         assert sent["model"] == "qwen3:14b"
         assert sent["options"] == {"num_ctx": 4096, "temperature": 0.3, "num_predict": 99}
 
+    def test_num_ctx_env_overrides_config(self, ollama_server, chunks, monkeypatch):
+        # The installer writes OLLAMA_NUM_CTX for the GPU's tier.
+        _use_config(monkeypatch, num_ctx=12288)
+        monkeypatch.setenv("OLLAMA_NUM_CTX", "4096")
+        list(Summarizer().answer_stream("how does Raft work?", chunks))
+        assert ollama_server[0]["options"]["num_ctx"] == 4096
+
+    def test_bad_num_ctx_env_falls_back(self, ollama_server, chunks, monkeypatch):
+        _use_config(monkeypatch, num_ctx=12288)
+        monkeypatch.setenv("OLLAMA_NUM_CTX", "lots")
+        list(Summarizer().answer_stream("how does Raft work?", chunks))
+        assert ollama_server[0]["options"]["num_ctx"] == 12288
+
     def test_shipped_config_limits_the_context_window(self, ollama_server, chunks):
         """Left unset, Ollama reserves qwen3's full 40,960 tokens, which pushes
         the model partly off a 16 GB GPU and slows generation about 8x."""
