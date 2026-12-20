@@ -186,3 +186,35 @@ class TestRemoveFile:
         remove_file(Path("C:/Users/testuser/notes/real.md"), manifest, store)
 
         manifest.delete_file.assert_not_called()
+
+
+# ── Folders from MEMEX_HOME/settings.yaml ───
+
+from ingestion import watcher
+
+
+class TestUserSettings:
+
+    def test_settings_folders_replace_config_folders(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("MEMEX_HOME", str(tmp_path))
+        (tmp_path / "settings.yaml").write_text(
+            'watch:\n  directories:\n    - "~/Documents"\n', encoding="utf-8")
+        cfg = watcher._load_config()
+        assert cfg["watch"]["directories"] == ["~/Documents"]
+        assert cfg["watch"]["exclude_dirs"]          # the rest of config.yaml survives
+
+    @pytest.mark.parametrize("body", ["watch: [unclosed", "just a string",
+                                      "watch:\n  directories: []\n"])
+    def test_bad_settings_file_falls_back(self, monkeypatch, tmp_path, body):
+        monkeypatch.setenv("MEMEX_HOME", str(tmp_path))
+        (tmp_path / "settings.yaml").write_text(body, encoding="utf-8")
+        assert watcher._load_config()["watch"]["directories"] == ["~"]   # config.yaml's value
+
+    def test_no_home_means_config_only(self, monkeypatch):
+        monkeypatch.delenv("MEMEX_HOME", raising=False)
+        assert watcher._load_config()["watch"]["directories"] == ["~"]
+
+    def test_data_folder_is_never_indexed(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("MEMEX_HOME", str(tmp_path))
+        globs, _ = watcher.get_exclusions(watcher._load_config())
+        assert f"{watcher.expand_path(str(tmp_path))}/**" in globs

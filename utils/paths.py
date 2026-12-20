@@ -56,3 +56,33 @@ def load_env() -> None:
     """Load env_file() into os.environ. Variables already set keep their value."""
     from dotenv import load_dotenv
     load_dotenv(env_file())
+
+
+def settings_file() -> Path | None:
+    """<MEMEX_HOME>/settings.yaml — the user's choices — or None without MEMEX_HOME."""
+    home = memex_home()
+    return home / "settings.yaml" if home is not None else None
+
+
+def load_user_settings() -> dict:
+    """
+    The parsed settings.yaml, or {} when there is none.
+
+    A file that can't be read, isn't valid YAML or isn't a mapping also gives
+    {} — with a warning — so a broken file falls back to config.yaml instead
+    of stopping Memex.
+    """
+    path = settings_file()
+    if path is None or not path.exists():
+        return {}
+    import yaml
+    from utils.logger import get_logger
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        get_logger(__name__).warning(f"Ignoring {path}: {e}")
+        return {}
+    if not isinstance(data, dict):
+        get_logger(__name__).warning(f"Ignoring {path}: not a mapping of settings")
+        return {}
+    return data

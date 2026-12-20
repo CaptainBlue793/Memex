@@ -27,6 +27,7 @@ from storage.vector_store import VectorStore
 from utils.file_hash import hash_file
 from utils.file_types import ParserStrategy, get_parser_strategy, is_supported
 from utils.logger import get_logger
+from utils.paths import load_user_settings, memex_home
 
 log = get_logger(__name__)
 
@@ -35,11 +36,23 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _load_config() -> dict:
+    """
+    config.yaml, with the folders to index taken from the user's settings.yaml
+    (MEMEX_HOME) when it lists any. Only watch.directories is overlaid.
+    """
     config_path = PROJECT_ROOT / "config.yaml"
+    cfg = {}
     if config_path.exists():
         with open(config_path) as f:
-            return yaml.safe_load(f)
-    return {}
+            cfg = yaml.safe_load(f) or {}
+
+    user_watch = load_user_settings().get("watch")
+    dirs = user_watch.get("directories") if isinstance(user_watch, dict) else None
+    if isinstance(dirs, list) and any(dirs):
+        cfg.setdefault("watch", {})["directories"] = dirs
+    elif user_watch is not None:
+        log.warning("settings.yaml has no folders under watch.directories — using config.yaml's")
+    return cfg
 
 
 def expand_path(path_str: str) -> str:
@@ -97,6 +110,11 @@ def get_exclusions(cfg: dict) -> tuple[list[str], set[str]]:
     watch = cfg.get("watch", {})
     globs = [expand_path(g) for g in (watch.get("exclude", []) or [])]
     globs.append(f"{expand_path(str(PROJECT_ROOT))}/**")
+    # The data folder too: on Linux it sits under ~/.local/share, which
+    # exclude_dirs doesn't catch the way it catches Windows' AppData.
+    home = memex_home()
+    if home is not None:
+        globs.append(f"{expand_path(str(home))}/**")
     dir_names = set(watch.get("exclude_dirs", []) or []) or set(_DEFAULT_EXCLUDE_DIRS)
     return globs, dir_names
 
