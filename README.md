@@ -7,7 +7,7 @@
 **Ask questions about your own files in plain English, and get answers that cite their sources. Everything runs on your own computer.**
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 618 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 666 tests passing
 </sub>
 
 </div>
@@ -80,21 +80,32 @@ about 0.2 seconds each to read. A typical answer is complete in **4 to 7 seconds
 
 ### Requirements
 
-- **Python 3.10 or newer.**
+- **An NVIDIA graphics card with at least 8 GB of memory**, and a recent NVIDIA driver (570 or
+  newer). The CUDA Toolkit is not needed: the PyTorch build Memex installs carries its own CUDA
+  runtime.
+- **16 GB of RAM** and **about 20 GB of free disk space** for the packages and models.
+- **Windows 10/11 or 64-bit Linux** (tested on Ubuntu 22.04 and 24.04).
 - **[Ollama](https://ollama.com)**, which runs the language model locally.
-- **About 14 GB of disk space** for the models. The answer model, `qwen3:14b`, takes 9.3 GB, and the
-  embedding and re-ranking models take about 2 GB each.
-- **A graphics card that supports CUDA** is strongly recommended. Without one, set
-  `embedding.device` to `cpu` in `config.yaml`, and consider a smaller answer model such as
-  `qwen2.5:7b` for `llm.model`.
+- **[uv](https://docs.astral.sh/uv/)**, which installs Python 3.12 and every package from the
+  lockfile. Nothing else (no conda, no manual PyTorch install) is needed.
+
+Check a computer before installing anything else:
+
+```bash
+uv run python main.py --doctor
+```
+
+It reports the GPU, driver, RAM, disk space, operating system and Ollama, and recommends the
+answer model the GPU can run: `qwen3:14b` with 16 GB or more, `qwen3:8b` with 12 GB, `qwen3:4b`
+with 8 GB.
 
 ### Installation
 
 ```bash
-# 1. Install the Python packages
-pip install -r requirements.txt
+# 1. Install Python 3.12 and the packages (into .venv, from uv.lock)
+uv sync
 
-# 2. Download the answer model
+# 2. Download the answer model the doctor recommended
 ollama pull qwen3:14b
 
 # 3. Choose the folders to index (optional)
@@ -103,9 +114,11 @@ ollama pull qwen3:14b
 #    The embedding and re-ranking models download automatically on the first run.
 
 # 4. Start Memex
-python main.py            # checks that everything is ready, then opens the app
-streamlit run ui/app.py   # starts the app directly, without the checks
+uv run python main.py            # checks that everything is ready, then opens the app
+uv run streamlit run ui/app.py   # starts the app directly, without the checks
 ```
+
+On Windows, `memex.bat` does step 4 with a double-click.
 
 ### First run
 
@@ -496,10 +509,10 @@ Three conclusions follow from these results:
 ## Tests
 
 ```bash
-pytest tests/ -q
+uv run pytest tests/ -q
 ```
 
-The 618 tests take about two minutes. They never touch your real index: the vector store, the
+The 666 tests take about three minutes. They never touch your real index: the vector store, the
 manifest and the evaluation all run in temporary folders, and the watcher's event handling is
 tested with simulated file events. The embedding tests load the real embedding model, so the
 first run needs it in the Hugging Face cache, or a network connection to download it.
