@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushB
 from installer.choices import InstallChoices
 from installer.ui.pages import (CheckPage, FoldersPage, LocationPage, Page, SetupPage, WelcomePage,
                                 repolish)
+from installer.ui.progress import FinishPage, InstallPage
 from installer.ui.theme import load_fonts, stylesheet
 from installer.wizard import PAGES, RAIL_LABELS, WizardState, next_label, page_blocks, to_choices
 from utils import system_check
@@ -46,6 +47,9 @@ class SetupWindow(QWidget):
                  install_page: Page | None = None, finish_page: Page | None = None):
         super().__init__()
         self.state = state
+        self._closing = False
+        if start_install is None and isinstance(install_page, InstallPage):
+            start_install = install_page.start
         self._start_install = start_install or (lambda choices: None)
         self.setObjectName("window")
         self.setWindowTitle("Memex Setup")
@@ -80,9 +84,35 @@ class SetupWindow(QWidget):
         main.addLayout(self._footer())
         root.addLayout(main, 1)
 
+        if isinstance(install_page, InstallPage):
+            install_page.completed.connect(self._installed)
+            install_page.cancelled.connect(self._cancelled)
+
         self._index = 0
         self.pages["welcome"].enter(state)
         self.refresh()
+
+    def _installed(self, ctx) -> None:
+        finish = self.pages["finish"]
+        if isinstance(finish, FinishPage):
+            finish.set_install(ctx.choices, ctx.system)
+        self.show_page("finish")
+
+    def _cancelled(self) -> None:
+        self._closing = True
+        self.close()
+
+    def closeEvent(self, event) -> None:  # noqa: N802 (Qt name)
+        key = self.current_page()
+        install = self.pages["install"]
+        if key == "install" and isinstance(install, InstallPage) and not self._closing:
+            event.ignore()               # the page asks, cancels, and closes us when it's undone
+            install.request_cancel()
+            return
+        finish = self.pages["finish"]
+        if key == "finish" and isinstance(finish, FinishPage):
+            finish.finish()              # closing the last screen still makes the ticked shortcuts
+        event.accept()
 
     # ── layout ───────────────────────────────────────────────────
 
