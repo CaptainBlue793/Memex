@@ -123,7 +123,7 @@ def _uninstall_window(qtbot, tmp_path, calls):
     def fake_uninstall(app_dir, *, keep_data, system):
         calls.append(keep_data)
         return [f"Memex: {app_dir}"]
-    w = UninstallWindow(app, "Windows", uninstall=fake_uninstall)
+    w = UninstallWindow(app, "Windows", uninstall=fake_uninstall, is_running=lambda: False)
     qtbot.addWidget(w)
     w.show()
     return w
@@ -155,3 +155,29 @@ def test_uninstall_window_reports_a_folder_that_is_not_memex(qtbot, tmp_path):
     w.show()
     assert not w.uninstall_button.isEnabled()
     assert "doesn't look like a Memex install" in w.visible_text()
+
+
+def test_an_update_keeps_the_folders_memex_reads(tmp_path, monkeypatch):
+    monkeypatch.setattr(entry, "registered_location", lambda: None)
+    app = tmp_path / "local" / "Programs" / "Memex"
+    app.mkdir(parents=True)
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "settings.yaml").write_text('watch:\n  directories:\n    - "D:\\\\Notes"\n', encoding="utf-8")
+    write_record(app, InstallRecord("0.1.0", str(data), "high"))
+    state = entry.build_state("Windows", env={"LOCALAPPDATA": str(tmp_path / "local")}, home=tmp_path)
+    assert state.folders == ["D:\\Notes"]
+
+
+def test_uninstall_waits_for_memex_to_close(qtbot, tmp_path):
+    from installer.ui.uninstall import UninstallWindow
+    app = tmp_path / "app"
+    app.mkdir()
+    write_record(app, InstallRecord("0.1.0", str(tmp_path / "data"), "high"))
+    calls = []
+    w = UninstallWindow(app, "Windows", uninstall=lambda *a, **k: calls.append(1) or [],
+                        is_running=lambda: True)
+    qtbot.addWidget(w)
+    w.show()
+    w.run()
+    assert calls == [] and "Close Memex" in w.visible_text()

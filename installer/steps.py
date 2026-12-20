@@ -4,14 +4,16 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
 import zipfile
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from installer import __version__
-from installer.choices import (InstallRecord, model_env, read_record, update_env,
-                               update_settings, write_record)
+from installer.choices import (INSTALLING_MARKER, RECORD_FILE, InstallRecord, model_env,
+                               read_record, update_env, update_settings, write_record)
+from installer.ollama_setup import ollama_host
 from installer.runner import STEP_KEYS, Cancelled, Context, StepError
 from utils.system_check import EMBED_MODEL, RERANKER_MODEL
 
@@ -59,8 +61,11 @@ def unpack(ctx: Context) -> None:
             if ".." in parts or PurePosixPath(name).is_absolute() or ":" in name:
                 raise StepError(f"The setup file is damaged ({name!r}). Download Memex setup again.")
         app.mkdir(parents=True, exist_ok=True)
+        if not (app / RECORD_FILE).exists():
+            (app / INSTALLING_MARKER).write_text("", encoding="utf-8")
         for i, name in enumerate(names):
-            _check_cancel(ctx)
+            if ctx.created_app_dir:      # an update always finishes this quick step: no half-old source
+                _check_cancel(ctx)
             if PurePosixPath(name).parts[0] in KEEP:
                 continue
             target = root / name
@@ -92,13 +97,17 @@ def python(ctx: Context) -> None:
             tail[:] = [line.strip()]
             ctx.reporter.detail("python", line.strip())
 
+    # Stopping uv halfway would leave an update's working .venv half replaced, so an
+    # update lets this step finish; the engine stops before the next one.
+    stop = ctx.cancel if ctx.created_app_dir else threading.Event()
     code = ctx.run([str(ctx.uv), "sync", "--frozen", "--no-dev"], env=env, cwd=app,
-                   cancel=ctx.cancel, on_line=on_line)
-    _check_cancel(ctx)
+                   cancel=stop, on_line=on_line)
+    if ctx.created_app_dir:
+        _check_cancel(ctx)
     if code != 0:
         last = f" ({tail[0]})" if tail else ""
-        raise StepError(f"Setting up Python and its libraries failed{last}. "
-                        "Check your connection and free space, then press Retry.")
+        raise StepError(f"Setting up Python and its libraries failed{last}. Make sure Memex "
+                        "isn't running, check your connection and free space, then press Retry.")
 
 
 def _ensure_ollama(ctx: Context) -> None:
@@ -139,7 +148,8 @@ def _fetch(ctx: Context, key: str, model: str) -> None:
 
     ctx.reporter.progress(key, 0, 0)
     code = ctx.run([str(venv_python(app, ctx.system)), "-m", "utils.fetch_models", key,
-                    "--model", model], env=env, cwd=app, cancel=ctx.cancel, on_line=on_line)
+                    "--model", model, "--ollama-host", ollama_host()],
+                   env=env, cwd=app, cancel=ctx.cancel, on_line=on_line)
     _check_cancel(ctx)
     if code != 0 or errors:
         why = errors[-1] if errors else f"the download stopped (exit code {code})"
@@ -201,6 +211,7 @@ def shortcuts(ctx: Context) -> None:
         files=_payload_names(ctx), installed_at=datetime.now().isoformat(timespec="seconds"),
         shortcuts=made,
     ))
+    (app / INSTALLING_MARKER).unlink(missing_ok=True)
 
 
 STEPS: dict[str, Callable[[Context], None]] = {

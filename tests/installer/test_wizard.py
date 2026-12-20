@@ -121,3 +121,19 @@ def test_to_choices_carries_everything(tmp_path):
     assert (c.tier, c.app_dir, c.data_dir, c.folders) == (HIGH, tmp_path / "app", tmp_path / "data",
                                                           ["~/Documents"])
     assert (c.desktop_shortcut, c.start_menu, c.launch_now) == (False, True, False)
+
+
+# ── final-review fixes ───────────────────────────────────────────
+
+def test_a_full_system_drive_does_not_block_the_check_page(tmp_path):
+    checks = OK + [Check("disk", "Disk space", "8 GB free", "block", "Free up space or choose another drive.")]
+    assert wz.page_blocks("check", _state(tmp_path, checks=checks)) is None
+
+
+def test_a_folder_left_by_an_interrupted_install_can_be_reused(tmp_path):
+    from installer.choices import INSTALLING_MARKER
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "main.py").write_text("half")
+    (app / INSTALLING_MARKER).write_text("")
+    assert wz.page_blocks("location", _state(tmp_path)) is None

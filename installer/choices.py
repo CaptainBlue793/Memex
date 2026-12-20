@@ -168,9 +168,58 @@ def update_settings(existing: str, folders: list[str]) -> str:
     return "\n".join(out) + "\n"
 
 
+def read_settings_folders(text: str) -> list[str] | None:
+    """watch.directories from settings.yaml text, or None if it has none.
+
+    Reads what update_settings writes (and plain hand-written lists) without PyYAML.
+    """
+    lines = text.splitlines()
+    in_watch = in_dirs = False
+    found: list[str] | None = None
+
+    def scalar(raw: str) -> str:
+        raw = raw.strip()
+        if raw.startswith('"'):
+            return json.loads(raw)
+        if raw.startswith("'") and raw.endswith("'"):
+            return raw[1:-1].replace("''", "'")
+        return raw
+
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line[0].isspace():
+            in_watch = bool(re.match(r"watch\s*:", line))
+            in_dirs = False
+            continue
+        if not in_watch:
+            continue
+        m = re.match(r"\s+directories\s*:\s*(.*)$", line)
+        if m:
+            in_dirs = True
+            found = []
+            rest = m.group(1).strip()
+            if rest.startswith("["):
+                try:
+                    found = [str(x) for x in json.loads(rest)]
+                except ValueError:
+                    found = [scalar(x) for x in rest.strip("[]").split(",") if x.strip()]
+                in_dirs = False
+            continue
+        item = re.match(r"\s+-\s+(.*)$", line)
+        if in_dirs and item:
+            found.append(scalar(item.group(1)))
+        elif in_dirs:
+            in_dirs = False
+    return found
+
+
 # ── <app>/install.json ───────────────────────────────────────────
 
 RECORD_FILE = "install.json"
+# Written first by a fresh install and removed when it finishes: a folder holding it is
+# a half-made install (power cut, killed process) that setup may reuse or remove.
+INSTALLING_MARKER = ".memex-installing"
 
 
 @dataclass

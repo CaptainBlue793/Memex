@@ -159,3 +159,26 @@ def test_windows_shortcuts_with_awkward_paths(tmp_path):
                                     desktop_dir=tmp_path / "Desk", menu_dir=tmp_path / "Menu")
     assert sorted(made) == sorted([tmp_path / "Desk" / "Memex.lnk", tmp_path / "Menu" / "Memex.lnk"])
     assert all(p.is_file() for p in made)
+
+
+def test_uninstall_keeps_the_entry_when_the_folder_is_locked(tmp_path, monkeypatch):
+    app, data, shortcut = _installed(tmp_path)
+
+    def locked(path, attempts=5):
+        raise PermissionError("main.py is in use")
+    monkeypatch.setattr(desktop, "_rmtree", locked)
+    with pytest.raises(PermissionError):
+        desktop.uninstall(app, keep_data=True, system="Linux")
+    assert shortcut.exists()             # still there, so the person can try again
+
+
+def test_memex_running_checks_its_port():
+    import socket
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    try:
+        assert desktop.memex_running(port=server.getsockname()[1])
+    finally:
+        server.close()
+    assert not desktop.memex_running(port=9)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -228,6 +229,15 @@ def registered_location(*, key: str = UNINSTALL_KEY) -> Path | None:
         return None
 
 
+def memex_running(port: int = 8501, timeout: float = 0.5) -> bool:
+    """Whether something answers on Memex's port (Memex is open, or another app uses it)."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 # ── uninstall ────────────────────────────────────────────────────
 
 def _is_memex_data(name: str) -> bool:
@@ -260,6 +270,9 @@ def uninstall(app_dir: Path, *, keep_data: bool, system: str, key: str = UNINSTA
     if record is None or not (app_dir / RECORD_FILE).is_file():
         raise ValueError(f"{app_dir} doesn't look like a Memex install (no {RECORD_FILE}).")
     removed: list[str] = []
+    # The folder first: if a file in it is locked, the shortcuts and the Installed-apps
+    # entry are still there for the next try.
+    _rmtree(app_dir)
     for shortcut in record.shortcuts:
         path = Path(shortcut)
         if path.suffix.lower() in (".lnk", ".desktop") and path.is_file():
@@ -268,8 +281,7 @@ def uninstall(app_dir: Path, *, keep_data: bool, system: str, key: str = UNINSTA
     if system == "Windows":
         unregister_windows(key=key)
         removed.append("The Memex entry in Installed apps")
-    _rmtree(app_dir)
-    removed.append(f"Memex: {app_dir}")
+    removed.insert(0, f"Memex: {app_dir}")
     if not keep_data and record.data_dir:
         removed.extend(_remove_data(Path(record.data_dir)))
     return removed

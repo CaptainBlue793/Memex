@@ -89,3 +89,12 @@ def test_upgrade_needs_less_space():
 def test_ollama_models_dir(tmp_path):
     assert ch.ollama_models_dir("Windows", {"OLLAMA_MODELS": r"E:\m"}) == Path(r"E:\m")
     assert ch.ollama_models_dir("Linux", {"HOME": "/h"}).as_posix() == "/h/.ollama/models"
+
+
+def test_watched_folders_are_read_back_from_settings():
+    text = ch.update_settings("other: 1\n", [r"D:\Notes", "~/Desktop"])
+    assert ch.read_settings_folders(text) == [r"D:\Notes", "~/Desktop"]
+    assert ch.read_settings_folders('watch:\n  directories: ["~"]\n') == ["~"]
+    assert ch.read_settings_folders("watch:\n  directories:\n    - ~/Documents\n    - 'D:/x'\n") == [
+        "~/Documents", "D:/x"]
+    assert ch.read_settings_folders("other: 1\n") is None

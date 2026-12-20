@@ -21,7 +21,7 @@ import platform  # noqa: E402
 import shutil  # noqa: E402
 from collections.abc import Mapping  # noqa: E402
 
-from installer.choices import default_dirs, read_record  # noqa: E402
+from installer.choices import default_dirs, read_record, read_settings_folders  # noqa: E402
 from installer.desktop import registered_location as _registered_location  # noqa: E402
 from installer.make_payload import DEFAULT_OUT as DEFAULT_PAYLOAD  # noqa: E402
 from installer.make_payload import build_payload  # noqa: E402
@@ -79,6 +79,11 @@ def build_state(system: str, *, env: Mapping[str, str] | None = None,
             state.app_dir = Path(candidate)
             if record.data_dir:
                 state.data_dir = Path(record.data_dir)
+                try:
+                    text = (state.data_dir / "settings.yaml").read_text(encoding="utf-8")
+                    state.folders = read_settings_folders(text) or []
+                except OSError:
+                    pass
             state.tier = next((t for t in TIERS if t.key == record.tier), None)
             break
     return state

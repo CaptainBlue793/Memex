@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLab
 from installer.choices import (EVERYTHING, SIZES_GB, default_folders, folder_setting,
                                ollama_models_dir, space_by_drive)
 from installer.ui.theme import GradientTitle
-from installer.wizard import WizardState, to_choices
+from installer.wizard import DECIDED_LATER, WizardState, _expand, blocking_checks, to_choices
 from utils.system_check import TIERS, Check, allowed_tiers, choose_tier
 
 NOMINAL_GB = {"high": 16, "mid": 12, "low": 8}     # what the card's label says, not the MiB threshold
@@ -179,7 +179,7 @@ class CheckPage(Page):
     def _pill(self, check: Check) -> tuple[str, str]:
         if check.status == "ok":
             return "OK", "ok"
-        if check.status == "block":
+        if check.status == "block" and check.key not in DECIDED_LATER:
             return "Fix", "block"
         if check.key == "ollama" and self.state and self.state.system == "Windows":
             return "Will install", "warn"
@@ -207,9 +207,11 @@ class CheckPage(Page):
             line.addWidget(pill)
             _add(self.rows, row)
             if check.fix and check.status != "ok" and text != "Will install":
-                _add(self.rows, _label(check.fix, "error" if check.status == "block" else "faint",
-                                       wrap=True))
-        if any(c.status == "block" for c in checks):
+                fix = check.fix
+                if check.key in DECIDED_LATER:
+                    fix += " You can pick another drive on the Location screen."
+                _add(self.rows, _label(fix, "error" if status == "block" else "faint", wrap=True))
+        if blocking_checks(checks):
             self.subtitle_label.setText("Some things need fixing before Memex can install.")
         elif any(c.status == "warn" for c in checks):
             self.subtitle_label.setText("Memex can install. A few notes below.")
@@ -454,9 +456,19 @@ class FoldersPage(Page):
         super().enter(state)
         if not self.boxes:
             known = _known_folders() if self._known is None else self._known
+            chosen = list(state.folders)          # an update starts from what Memex reads today
             for label, path, ticked in default_folders(state.home, known):
-                self._add_box(label, path, ticked)
+                setting = folder_setting(path, state.home)
+                self._add_box(label, path, (setting in chosen) if chosen else ticked)
+                if setting in chosen:
+                    chosen.remove(setting)
+            for folder in chosen:
+                if folder != EVERYTHING:
+                    path = _expand(folder, state.home)
+                    self._add_box(str(path), path, True)
             self.everything.setText(f"Everything in my profile ({state.home})")
+            if EVERYTHING in state.folders:
+                self.everything.setChecked(True)
         self.apply(state)
         self.changed.emit()
 

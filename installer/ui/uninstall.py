@@ -17,8 +17,10 @@ from installer.ui.window import ASSETS, REPO_FONTS
 class UninstallWindow(QWidget):
     def __init__(self, app_dir: Path, system: str, *,
                  uninstall: Callable[..., list[str]] = desktop.uninstall,
-                 font_dir: Path | None = REPO_FONTS):
+                 font_dir: Path | None = REPO_FONTS,
+                 is_running: Callable[[], bool] = desktop.memex_running):
         super().__init__()
+        self._is_running = is_running
         self.app_dir, self.system, self._uninstall = Path(app_dir), system, uninstall
         self.setObjectName("window")
         self.setWindowTitle("Uninstall Memex")
@@ -72,6 +74,9 @@ class UninstallWindow(QWidget):
         column.addLayout(buttons)
 
     def run(self) -> None:
+        if self._is_running():
+            self._say("Close Memex first (its console window), then press Uninstall again.", "error")
+            return
         self.uninstall_button.setEnabled(False)
         try:
             removed = self._uninstall(self.app_dir, keep_data=self.keep_box.isChecked(), system=self.system)

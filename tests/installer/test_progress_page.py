@@ -185,7 +185,7 @@ def _window(qtbot, tmp_path, fake, monkeypatch=None):
                         home=tmp_path, ollama_models=tmp_path / "o")
     w = SetupWindow(state, run_checks=lambda d: ([Check("gpu", "GPU", "x", "ok")], 16303),
                     free_space=lambda p: 500.0, known_folders={}, install_page=install,
-                    finish_page=finish)
+                    finish_page=finish, is_running=lambda: False)
     qtbot.addWidget(w)
     w.show()
     while w.current_page() != "install":

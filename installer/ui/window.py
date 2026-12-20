@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QPushB
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from installer.choices import InstallChoices
+from installer.desktop import memex_running
 from installer.ui.pages import (CheckPage, FoldersPage, LocationPage, Page, SetupPage, WelcomePage,
                                 repolish)
 from installer.ui.progress import FinishPage, InstallPage
@@ -44,9 +45,11 @@ class SetupWindow(QWidget):
                  free_space: Callable[[Path], float] = system_check._free_disk_gb,
                  known_folders: Mapping[str, Path] | None = None,
                  font_dir: Path | None = REPO_FONTS,
-                 install_page: Page | None = None, finish_page: Page | None = None):
+                 install_page: Page | None = None, finish_page: Page | None = None,
+                 is_running: Callable[[], bool] = memex_running):
         super().__init__()
         self.state = state
+        self._is_running = is_running
         self._closing = False
         if start_install is None and isinstance(install_page, InstallPage):
             start_install = install_page.start
@@ -189,6 +192,10 @@ class SetupWindow(QWidget):
             self.close()
             return
         if key == "folders":
+            if self.state.upgrade is not None and self._is_running():
+                self.reason_label.setText("Close Memex first (its console window), then press Install: "
+                                          "its files can't be updated while it runs.")
+                return
             # Shortcuts are made on the Finish screen, where the person ticks them.
             choices = to_choices(self.state, desktop=False, menu=False, launch=False)
             self._show(self._index + 1)

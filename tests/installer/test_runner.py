@@ -224,3 +224,55 @@ def test_shortcuts_are_recorded_for_uninstall(make_ctx, monkeypatch):
     assert runner.run_install(ctx).status == "done"
     assert read_record(ctx.choices.app_dir).shortcuts == [r"C:\Desk\Memex.lnk"]
     assert (ctx.choices.app_dir / "installer-assets" / "memex.ico").is_file()
+
+
+# ── final-review fixes ───────────────────────────────────────────
+
+def test_model_download_is_told_where_ollama_is(make_ctx, monkeypatch):
+    monkeypatch.setenv("OLLAMA_HOST", "0.0.0.0")
+    ctx = make_ctx()
+    assert runner.run_install(ctx).status == "done"
+    (llm,) = [c for c in ctx.run.ran("utils.fetch_models") if "llm" in c]
+    assert llm[llm.index("--ollama-host") + 1] == "http://127.0.0.1:11434"
+
+
+def test_an_interrupted_fresh_install_is_marked_and_cleaned_up_next_time(make_ctx, tmp_path):
+    from installer.choices import INSTALLING_MARKER
+    ctx = make_ctx(run=FakeRun({"sync": lambda c, o: 1}))
+    assert runner.run_install(ctx).status == "failed"
+    assert (ctx.choices.app_dir / INSTALLING_MARKER).exists()     # the process "dies" here
+    again = make_ctx(run=_cancel_in("llm"))
+    assert runner.run_install(again).status == "cancelled"
+    assert not again.choices.app_dir.exists()
+
+
+def test_a_finished_install_has_no_marker(make_ctx):
+    from installer.choices import INSTALLING_MARKER
+    ctx = make_ctx()
+    assert runner.run_install(ctx).status == "done"
+    assert not (ctx.choices.app_dir / INSTALLING_MARKER).exists()
+
+
+def test_cancel_during_an_update_lets_the_python_step_finish(make_ctx, tmp_path):
+    app = tmp_path / "app dir"
+    _existing_install(app)
+    seen = []
+
+    def sync(cancel, on_line):
+        ctx.cancel.set()                 # the person presses Cancel while uv runs
+        seen.append(cancel.is_set())
+        return 0
+    ctx = make_ctx(run=FakeRun({"sync": sync}), app=app)
+    result = runner.run_install(ctx)
+    assert seen == [False]               # uv was not stopped halfway
+    assert (result.status, result.step) == ("cancelled", "ollama")
+    assert (app / ".venv" / "x").exists()
+
+
+def test_cancel_during_an_update_unpacks_every_file(make_ctx, tmp_path):
+    app = tmp_path / "app dir"
+    _existing_install(app)
+    ctx = make_ctx(app=app)
+    ctx.cancel.set()
+    steps.STEPS["unpack"](ctx)
+    assert (app / "ui" / "app.py").exists() and (app / "config.yaml").exists()

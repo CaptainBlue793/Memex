@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from installer.choices import InstallChoices
+from installer.choices import INSTALLING_MARKER, InstallChoices
 
 STEP_KEYS = ("unpack", "python", "ollama", "llm", "embedder", "reranker", "settings", "shortcuts")
 BAR_STEPS = ("python", "ollama", "llm", "embedder", "reranker")   # the five progress bars on screen 6
@@ -147,7 +147,8 @@ def run_install(ctx: Context, *, start_at: str | None = None,
     if steps is None:
         from installer.steps import STEPS as steps
     if start_at is None:
-        ctx.created_app_dir = not Path(ctx.choices.app_dir).exists()
+        app = Path(ctx.choices.app_dir)
+        ctx.created_app_dir = not app.exists() or (app / INSTALLING_MARKER).exists()
     keys = STEP_KEYS[STEP_KEYS.index(start_at):] if start_at else STEP_KEYS
     for key in keys:
         if ctx.cancel.is_set():

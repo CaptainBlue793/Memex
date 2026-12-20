@@ -5,8 +5,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from installer.choices import (RECORD_FILE, InstallChoices, InstallRecord, ollama_models_dir,
-                               space_by_drive)
+from installer.choices import (INSTALLING_MARKER, RECORD_FILE, InstallChoices, InstallRecord,
+                               ollama_models_dir, space_by_drive)
 from installer.ollama_setup import LINUX_INSTALL
 from utils.system_check import Check, Tier, allowed_tiers
 
@@ -42,10 +42,20 @@ def _expand(folder: str, home: Path) -> Path:
     return Path(folder)
 
 
+# Free space is judged per drive on the Location screen, where the person can pick another
+# drive and where an update needs far less; on the check screen it is only a note.
+DECIDED_LATER = ("disk",)
+
+
+def blocking_checks(checks: list[Check]) -> list[Check]:
+    """The checks that stop setup on the check screen."""
+    return [c for c in checks if c.status == "block" and c.key not in DECIDED_LATER]
+
+
 def _check_blocks(state: WizardState) -> str | None:
     if not state.checks:
         return "Checking your computer…"
-    if any(c.status == "block" for c in state.checks):
+    if any(c.status == "block" for c in blocking_checks(state.checks)):
         return "Fix the items marked in red, then press Check again."
     ollama = next((c for c in state.checks if c.key == "ollama"), None)
     if state.system != "Windows" and ollama is not None and ollama.status != "ok":
@@ -73,7 +83,8 @@ def _location_blocks(state: WizardState) -> str | None:
         return "Keep the data folder outside the app folder (and the other way round), " \
                "so updates and uninstalling never touch your index."
     app = Path(app)
-    if app.is_dir() and any(app.iterdir()) and not (app / RECORD_FILE).is_file():
+    if app.is_dir() and any(app.iterdir()) and not (app / RECORD_FILE).is_file() \
+            and not (app / INSTALLING_MARKER).is_file():
         return "That app folder isn't empty. Choose a new or empty folder."
     if state.tier is not None:
         models = state.ollama_models or ollama_models_dir(state.system)

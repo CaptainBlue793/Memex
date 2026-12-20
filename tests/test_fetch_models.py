@@ -130,3 +130,13 @@ def test_fetch_hf_load_failure_raises(tmp_path):
     with pytest.raises(OSError, match="disk full"):
         fm.fetch_hf("reranker", "x/y", lambda e: None, load=load, cache=tmp_path,
                     expected=10, interval=0.01)
+
+
+@pytest.mark.parametrize("host, url", [
+    ("0.0.0.0", "http://127.0.0.1:11434"),
+    ("127.0.0.1:9999", "http://127.0.0.1:9999"),
+    ("http://gpu-box:11434/", "http://gpu-box:11434"),
+    ("http://gpu-box", "http://gpu-box:11434"),
+])
+def test_ollama_host_gets_ollamas_default_port(host, url):
+    assert fm._base_url(host) == url

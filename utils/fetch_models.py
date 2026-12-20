@@ -53,7 +53,10 @@ def _base_url(host: str) -> str:
     host = host.strip().rstrip("/")
     if "://" not in host:
         host = "http://" + host
-    return host.replace("://0.0.0.0", "://127.0.0.1")
+    host = host.replace("://0.0.0.0", "://127.0.0.1")
+    if host.count(":") < 2:          # no port given: Ollama's own default, as Ollama does
+        host += ":11434"
+    return host
 
 
 def pull_ollama(model: str, host: str, emit: Emit) -> None:

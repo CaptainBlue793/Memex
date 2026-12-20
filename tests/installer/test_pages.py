@@ -26,7 +26,7 @@ def make_window(qtbot, tmp_path):
                             ollama_models=tmp_path / ".ollama" / "models", upgrade=upgrade)
         w = SetupWindow(state, run_checks=lambda app_dir: (list(checks), mem),
                         start_install=(started.append if started is not None else lambda c: None),
-                        free_space=lambda path: free, known_folders={})
+                        free_space=lambda path: free, known_folders={}, is_running=lambda: False)
         qtbot.addWidget(w)
         w.show()
         return w
@@ -154,3 +154,42 @@ def test_next_on_folders_reads_install_and_starts_it(qtbot, make_window, tmp_pat
     assert isinstance(choices, InstallChoices)
     assert choices.tier == TIERS[0] and choices.folders == ["~/Documents", "~/Desktop"]
     assert choices.app_dir == tmp_path / "Programs" / "Memex"
+
+
+# ── final-review fixes ───────────────────────────────────────────
+
+def test_a_full_drive_is_a_note_on_the_check_page(qtbot, make_window):
+    checks = OK + [Check("disk", "Disk space", "8 GB free", "block", "Free up space or choose another drive.")]
+    w = make_window(checks=checks)
+    w.go_next()
+    page = w.page("check")
+    qtbot.waitUntil(lambda: page.rows_shown() == len(checks), timeout=3000)
+    assert w.next_button.isEnabled()
+    assert "Location" in page.visible_text()
+
+
+def test_an_update_shows_the_folders_already_chosen(qtbot, make_window, tmp_path):
+    w = make_window(upgrade=InstallRecord("0.1.0", "d", "high"))
+    w.state.folders = ["~/Desktop", str(tmp_path / "Notes")]
+    walk_to(qtbot, w, "folders")
+    page = w.page("folders")
+    assert not page.boxes["Documents"].isChecked() and page.boxes["Desktop"].isChecked()
+    assert page.boxes[str(tmp_path / "Notes")].isChecked()
+    assert w.state.folders == ["~/Desktop", "~/Notes"]
+
+
+def test_an_update_that_read_everything_still_does(qtbot, make_window):
+    w = make_window(upgrade=InstallRecord("0.1.0", "d", "high"))
+    w.state.folders = ["~"]
+    walk_to(qtbot, w, "folders")
+    assert w.page("folders").everything.isChecked() and w.state.folders == ["~"]
+
+
+def test_an_update_waits_for_memex_to_close(qtbot, make_window):
+    started = []
+    w = make_window(upgrade=InstallRecord("0.1.0", "d", "high"), started=started)
+    w._is_running = lambda: True
+    walk_to(qtbot, w, "folders")
+    w.go_next()
+    assert w.current_page() == "folders" and started == []
+    assert "Close Memex" in w.reason_label.text()
