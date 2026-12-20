@@ -59,6 +59,11 @@ dev = [
     "pytest==8.2.2",
     "pytest-mock==3.14.0",
 ]
+# The setup wizard (python -m installer) and its tests. Not needed to run Memex.
+installer = [
+    "PySide6-Essentials>=6.8",   # widgets only; the full PySide6 adds ~500 MB of WebEngine
+    "pytest-qt>=4.4",
+]
 
 [tool.uv]
 package = false                     # Memex runs from its folder; it isn't an installed package

@@ -53,3 +53,6 @@ docs/diagrams/node_modules/
 
 # brainstorm mockups
 .superpowers/
+
+# installer build output (payload zip)
+installer/build/
