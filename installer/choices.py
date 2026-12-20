@@ -180,6 +180,7 @@ class InstallRecord:
     tier: str
     files: list[str] = field(default_factory=list)
     installed_at: str = ""
+    shortcuts: list[str] = field(default_factory=list)   # removed again on uninstall
 
 
 def read_record(app_dir: Path) -> InstallRecord | None:

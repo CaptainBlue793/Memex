@@ -178,14 +178,16 @@ def settings(ctx: Context) -> None:
     yaml_path.write_text(update_settings(_read(yaml_path), ctx.choices.folders), encoding="utf-8")
 
 
-def _make_shortcuts(ctx: Context) -> None:
+def _make_shortcuts(ctx: Context) -> list[str]:
+    """Write the launcher, make the shortcuts and register the app. Returns the shortcut paths."""
     from installer import desktop
     app, data = Path(ctx.choices.app_dir), Path(ctx.choices.data_dir)
     launcher = desktop.write_launcher(ctx.system, app, data)
-    desktop.create_shortcuts(ctx.system, app, launcher,
-                             desktop=ctx.choices.desktop_shortcut, menu=ctx.choices.start_menu)
+    made = desktop.create_shortcuts(ctx.system, app, launcher,
+                                    desktop=ctx.choices.desktop_shortcut, menu=ctx.choices.start_menu)
     if ctx.system == "Windows":
         desktop.register_windows(app, __version__)
+    return [str(p) for p in made]
 
 
 @_step("shortcuts")
@@ -193,10 +195,11 @@ def shortcuts(ctx: Context) -> None:
     app = Path(ctx.choices.app_dir)
     if ASSETS.is_dir():
         shutil.copytree(ASSETS, app / "installer-assets", dirs_exist_ok=True)
-    _make_shortcuts(ctx)
+    made = _make_shortcuts(ctx) or []
     write_record(app, InstallRecord(
         version=__version__, data_dir=str(ctx.choices.data_dir), tier=ctx.choices.tier.key,
         files=_payload_names(ctx), installed_at=datetime.now().isoformat(timespec="seconds"),
+        shortcuts=made,
     ))
 
 

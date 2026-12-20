@@ -216,3 +216,11 @@ def test_run_streaming_returns_the_exit_code():
     code = runner.run_streaming([sys.executable, "-c", "print('a'); print('b'); raise SystemExit(3)"],
                                 env=None, cwd=None, cancel=threading.Event(), on_line=lines.append)
     assert (code, lines) == (3, ["a", "b"])
+
+
+def test_shortcuts_are_recorded_for_uninstall(make_ctx, monkeypatch):
+    monkeypatch.setattr(steps, "_make_shortcuts", lambda ctx: [r"C:\Desk\Memex.lnk"])
+    ctx = make_ctx()
+    assert runner.run_install(ctx).status == "done"
+    assert read_record(ctx.choices.app_dir).shortcuts == [r"C:\Desk\Memex.lnk"]
+    assert (ctx.choices.app_dir / "installer-assets" / "memex.ico").is_file()
