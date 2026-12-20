@@ -239,7 +239,30 @@ def launch_streamlit() -> subprocess.Popen:
     return process
 
 
-def main() -> None:
+def doctor() -> int:
+    """
+    Print the system check for this computer — what the installer checks —
+    and return 1 if anything stops Memex from running, else 0.
+    """
+    from utils import system_check
+    from utils.paths import PROJECT_ROOT, memex_home
+
+    checks = system_check.run_checks(memex_home() or PROJECT_ROOT)
+    gpu = system_check.best_gpu(system_check.detect_gpus())
+    tier = system_check.choose_tier(gpu.memory_mb) if gpu else None
+    print(system_check.format_report(checks, tier))
+    return 1 if system_check.blocked(checks) else 0
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+    parser = argparse.ArgumentParser(description="Memex — personal AI second brain")
+    parser.add_argument("--doctor", action="store_true",
+                        help="check this computer can run Memex, then exit")
+    args = parser.parse_args(argv)
+    if args.doctor:
+        sys.exit(doctor())
+
     log.info("=" * 50)
     log.info("  Memex — Personal AI Second Brain")
     log.info("=" * 50)
