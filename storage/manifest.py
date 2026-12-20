@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePath
 from typing import Generator
 
+from utils.paths import data_path
+
 import yaml
 
 from utils.logger import get_logger
@@ -52,8 +54,7 @@ def _load_config() -> dict:
 
 def _default_db_path() -> Path:
     cfg = _load_config()
-    db_path=cfg.get("manifest_db", "data/manifest.db")
-    return Path(db_path)
+    return data_path(cfg.get("manifest_db", "data/manifest.db"))
 
 
 def _schema_path() -> Path:

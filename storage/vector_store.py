@@ -14,6 +14,7 @@ import chromadb
 from chromadb.config import Settings
 
 from utils.logger import get_logger
+from utils.paths import data_path
 
 log = get_logger(__name__)
 
@@ -59,7 +60,7 @@ class VectorStore:
         if chroma_dir is not None:
             self.chroma_dir = Path(chroma_dir)
         else:
-            self.chroma_dir = Path(cfg.get("chroma_dir", "data/chroma"))
+            self.chroma_dir = data_path(cfg.get("chroma_dir", "data/chroma"))
 
         self.chroma_dir.mkdir(parents=True, exist_ok=True)
 

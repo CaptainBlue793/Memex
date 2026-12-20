@@ -9,11 +9,12 @@ import sys
 from pathlib import Path
 
 from loguru import logger
-from dotenv import load_dotenv
 import os
 import yaml
 
-load_dotenv()
+from utils.paths import data_path, load_env
+
+load_env()
 
 
 def _load_config() -> dict:
@@ -36,7 +37,7 @@ def setup_logger() -> None:
 
     log_level = os.getenv("LOG_LEVEL", cfg.get("level", "INFO")).upper()
     log_to_file = cfg.get("log_to_file", True)
-    log_file = cfg.get("log_file", "data/memex.log")
+    log_file = data_path(cfg.get("log_file", "data/memex.log"))
     rotation = cfg.get("rotation", "10 MB")
     retention = cfg.get("retention", "7 days")
 

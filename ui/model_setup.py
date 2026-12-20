@@ -12,6 +12,7 @@ import streamlit as st
 from ui.components import BRAIN_IMG
 from utils.model_manager import OllamaManager, EmbeddingManager, validate_models_config
 from utils.logger import get_logger
+from utils.paths import env_file
 
 log = get_logger(__name__)
 
@@ -253,7 +254,7 @@ def save_model_config(llm_model: str, embed_model: str) -> None:
     os.environ["OLLAMA_MODEL"] = llm_model
     os.environ["EMBED_MODEL"]  = embed_model
 
-    env_path = Path(__file__).resolve().parents[1] / ".env"
+    env_path = env_file()
     lines    = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
     updated  = {}
     new_lines = []

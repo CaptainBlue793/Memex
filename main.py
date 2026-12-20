@@ -19,10 +19,10 @@ import time
 import os
 from pathlib import Path
 
-from dotenv import load_dotenv
+from utils.paths import data_path, env_file, load_env
 
 # Load .env before anything else
-load_dotenv()
+load_env()
 
 from utils.logger import setup_logger, get_logger
 from utils.model_manager import OllamaManager, EmbeddingManager
@@ -168,7 +168,7 @@ def install_models_interactive():
     os.environ["OLLAMA_MODEL"] = llm_model
     os.environ["EMBED_MODEL"] = embed_model
 
-    env_path = config_path.parent / ".env"
+    env_path = env_file()
     lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
     updated: dict[str, bool] = {}
     new_lines = []
@@ -204,9 +204,9 @@ def check_data_dirs() -> None:
         cfg = {}
 
     dirs = [
-        project_root / cfg.get("chroma_dir",      "data/chroma"),
-        project_root / cfg.get("chunk_cache_dir", "data/chunks"),
-        (project_root / cfg.get("manifest_db",    "data/manifest.db")).parent,
+        project_root / data_path(cfg.get("chroma_dir",      "data/chroma")),
+        project_root / data_path(cfg.get("chunk_cache_dir", "data/chunks")),
+        (project_root / data_path(cfg.get("manifest_db",    "data/manifest.db"))).parent,
     ]
     for d in dirs:
         d.mkdir(parents=True, exist_ok=True)
