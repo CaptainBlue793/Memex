@@ -50,3 +50,6 @@ ui/static/brain.png
 
 # Diagram renderer packages (docs/diagrams/package.json lists them; npm install restores them)
 docs/diagrams/node_modules/
+
+# brainstorm mockups
+.superpowers/
