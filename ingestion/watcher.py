@@ -27,7 +27,7 @@ from storage.vector_store import VectorStore
 from utils.file_hash import hash_file
 from utils.file_types import ParserStrategy, get_parser_strategy, is_supported
 from utils.logger import get_logger
-from utils.paths import load_user_settings, memex_home
+from utils.paths import load_user_settings, memex_home, settings_file
 
 log = get_logger(__name__)
 
@@ -38,7 +38,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 def _load_config() -> dict:
     """
     config.yaml, with the folders to index taken from the user's settings.yaml
-    (MEMEX_HOME) when it lists any. Only watch.directories is overlaid.
+    (MEMEX_HOME) when there is one. Only watch.directories is overlaid.
     """
     config_path = PROJECT_ROOT / "config.yaml"
     cfg = {}
@@ -46,13 +46,30 @@ def _load_config() -> dict:
         with open(config_path) as f:
             cfg = yaml.safe_load(f) or {}
 
-    user_watch = load_user_settings().get("watch")
-    dirs = user_watch.get("directories") if isinstance(user_watch, dict) else None
-    if isinstance(dirs, list) and any(dirs):
+    path = settings_file()
+    if path is not None and path.exists():
+        dirs = _user_watch_dirs(load_user_settings())
+        if dirs is None:
+            # The user was told Memex reads only the folders they chose, so a
+            # broken file must not widen that to config.yaml's whole profile.
+            # Reading nothing new also prunes nothing: no root is scanned.
+            log.warning(f"{path} lists no folders under watch.directories — "
+                        "reading no new folders until it is fixed")
+            dirs = []
         cfg.setdefault("watch", {})["directories"] = dirs
-    elif user_watch is not None:
-        log.warning("settings.yaml has no folders under watch.directories — using config.yaml's")
     return cfg
+
+
+def _user_watch_dirs(settings: dict) -> list[str] | None:
+    """The folders settings.yaml names, or None if it names none usable."""
+    watch = settings.get("watch")
+    dirs = watch.get("directories") if isinstance(watch, dict) else None
+    if isinstance(dirs, str):
+        dirs = [dirs]                      # one folder written as text, not a list
+    if not isinstance(dirs, list):
+        return None
+    dirs = [d for d in dirs if isinstance(d, str) and d.strip()]
+    return dirs or None
 
 
 def expand_path(path_str: str) -> str:

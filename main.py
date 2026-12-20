@@ -247,11 +247,7 @@ def doctor() -> int:
     from utils import system_check
     from utils.paths import PROJECT_ROOT, memex_home
 
-    checks = system_check.run_checks(memex_home() or PROJECT_ROOT)
-    gpu = system_check.best_gpu(system_check.detect_gpus())
-    tier = system_check.choose_tier(gpu.memory_mb) if gpu else None
-    print(system_check.format_report(checks, tier))
-    return 1 if system_check.blocked(checks) else 0
+    return system_check.main([str(memex_home() or PROJECT_ROOT)])
 
 
 def main(argv: list[str] | None = None) -> None:

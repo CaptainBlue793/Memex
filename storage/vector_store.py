@@ -40,6 +40,11 @@ def _load_config() -> dict:
     return {}
 
 
+def _model_key(name) -> str:
+    """Hugging Face model ids are case-insensitive: "BAAI/bge-m3" == "baai/BGE-M3"."""
+    return str(name or "").strip().lower()
+
+
 class VectorStore:
     """
     ChromaDB-backed vector store for Memex chunk embeddings.
@@ -287,7 +292,7 @@ class VectorStore:
         stored = self._stored_embedder()
         if stored is None:
             return existing_dim != dim
-        return stored.get("model") != model or existing_dim != dim
+        return _model_key(stored.get("model")) != _model_key(model) or existing_dim != dim
 
     def ensure_embedder(self, model: str, dim: int) -> bool:
         """

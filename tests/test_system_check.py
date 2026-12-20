@@ -33,6 +33,7 @@ def test_parse_skips_blank_and_malformed_lines():
 
 
 @pytest.mark.parametrize("mb,tier", [(16303, "high"), (24564, "high"), (12282, "mid"),
+                                     (12288, "mid"), (11264, "low"), (11178, "low"),
                                      (8188, "low"), (6144, None)])
 def test_tier_tolerates_reported_memory(mb, tier):
     t = sc.choose_tier(mb)
@@ -130,3 +131,27 @@ def test_runs_without_memex_dependencies():
         elif isinstance(node, ast.ImportFrom):
             roots.add((node.module or "").split(".")[0])
     assert roots <= set(sys.stdlib_module_names) | {"__future__"}
+
+
+# Linux drivers have three-part versions (570.133.07); Windows two (621.47).
+@pytest.mark.parametrize("driver,status", [("570.133.07", "ok"), ("580.65.06", "ok"),
+                                           ("621.47", "ok"), ("570.00", "ok"),
+                                           ("535.104.05", "block"), ("garbage", "block")])
+def test_driver_versions_from_both_platforms(tmp_path, driver, status):
+    checks = _by_key(sc.run_checks(tmp_path, gpus=[sc.Gpu("RTX", 16303, driver)], ram_gb=32, ollama=True))
+    assert checks["driver"].status == status
+
+
+def test_report_is_plain_ascii(tmp_path):
+    # Windows consoles and redirected output use cp1252; a non-ASCII report crashes there.
+    checks = sc.run_checks(tmp_path, gpus=[], ram_gb=8, ollama=False)
+    assert sc.format_report(checks, None).isascii()
+
+
+def test_runs_as_a_standalone_script():
+    # The README's pre-install check: a bare interpreter, isolated mode, no Memex packages.
+    result = subprocess.run([sys.executable, "-I", sc.__file__], capture_output=True,
+                            env={"PYTHONIOENCODING": "cp1252", "SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", "")},
+                            timeout=60)
+    assert result.returncode in (0, 1), result.stderr.decode(errors="replace")
+    assert b"Memex system check" in result.stdout

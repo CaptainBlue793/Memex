@@ -184,6 +184,10 @@ Ollama's models; it says so and how to do it.
 3. **Embedder lock.** Store the embedder's name and vector size with the index; on start,
    if they don't match the configured embedder, stop and offer to re-index. The first-run
    page's embedder picker only offers models that match an existing index.
+   *As built (Part 1, agreed at plan review):* the name is recorded in `chroma/embedder.json`
+   and a changed model triggers the app's existing automatic re-index, the same as a
+   changed vector size; names compare case-insensitively. The installer never changes the
+   embedder, so only a manual model switch rebuilds. The stop-and-ask screen is deferred.
 4. **Packaging.** `pyproject.toml` + `uv.lock` replace `requirements.txt` as the source of
    truth (torch pinned to the cu128 index). Conda is no longer required; `memex.bat`
    becomes a thin `uv run main.py`.

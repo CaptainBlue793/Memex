@@ -204,11 +204,22 @@ class TestUserSettings:
         assert cfg["watch"]["exclude_dirs"]          # the rest of config.yaml survives
 
     @pytest.mark.parametrize("body", ["watch: [unclosed", "just a string",
-                                      "watch:\n  directories: []\n"])
-    def test_bad_settings_file_falls_back(self, monkeypatch, tmp_path, body):
+                                      "watch:\n  directories: []\n", "watch: 3\n"])
+    def test_unusable_settings_file_reads_nothing_new(self, monkeypatch, tmp_path, body):
+        # The user was told Memex reads only what they ticked: a broken file
+        # must never widen that to config.yaml's whole profile ("~").
         monkeypatch.setenv("MEMEX_HOME", str(tmp_path))
         (tmp_path / "settings.yaml").write_text(body, encoding="utf-8")
-        assert watcher._load_config()["watch"]["directories"] == ["~"]   # config.yaml's value
+        assert watcher._load_config()["watch"]["directories"] == []
+
+    def test_a_single_folder_written_as_text_is_accepted(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("MEMEX_HOME", str(tmp_path))
+        (tmp_path / "settings.yaml").write_text('watch:\n  directories: "~/Documents"\n', encoding="utf-8")
+        assert watcher._load_config()["watch"]["directories"] == ["~/Documents"]
+
+    def test_home_without_a_settings_file_uses_config(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("MEMEX_HOME", str(tmp_path))
+        assert watcher._load_config()["watch"]["directories"] == ["~"]
 
     def test_no_home_means_config_only(self, monkeypatch):
         monkeypatch.delenv("MEMEX_HOME", raising=False)

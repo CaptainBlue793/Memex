@@ -46,10 +46,12 @@ class Check:
 
 
 # Thresholds sit below the nominal 16 / 12 / 8 GB because cards report less
-# than their label: a "16 GB" RTX 5070 Ti reports 16303 MiB.
+# than their label: a "16 GB" RTX 5070 Ti reports 16303 MiB, a 12 GB card
+# 12282. The mid threshold stays above the 11 GB cards (1080 Ti, 2080 Ti
+# report 11178-11264), which belong in the 8-11 GB tier.
 TIERS: tuple[Tier, ...] = (
     Tier("high", "qwen3:14b", 12288, 15_000, "Best answers"),
-    Tier("mid",  "qwen3:8b",   8192, 11_000, "Balanced"),
+    Tier("mid",  "qwen3:8b",   8192, 12_000, "Balanced"),
     Tier("low",  "qwen3:4b",   4096,  7_500, "Fastest"),
 )
 EMBED_MODEL = "BAAI/bge-m3"
@@ -115,9 +117,10 @@ def allowed_tiers(memory_mb: int) -> list[Tier]:
 
 
 def _driver_version(driver: str) -> tuple[int, int] | None:
+    """(major, minor) from "621.47" (Windows) or "570.133.07" (Linux)."""
+    parts = driver.strip().split(".")
     try:
-        major, _, minor = driver.partition(".")
-        return int(major), int(minor or 0)
+        return int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
     except ValueError:
         return None
 
@@ -214,8 +217,8 @@ def run_checks(install_dir: Path, *, gpus: list[Gpu] | None = None,
         checks += [
             Check("gpu", "GPU", "No NVIDIA GPU found", "block",
                   f"Memex needs an NVIDIA GPU. If you have one, install its driver from {_DRIVER_URL}."),
-            Check("gpu_memory", "GPU memory", "—", "block"),
-            Check("driver", "Driver", "—", "block"),
+            Check("gpu_memory", "GPU memory", "-", "block"),
+            Check("driver", "Driver", "-", "block"),
         ]
     else:
         checks.append(Check("gpu", "GPU", gpu.name, "ok"))
@@ -270,13 +273,16 @@ _MARK = {"ok": "OK  ", "warn": "WARN", "block": "FAIL"}
 
 
 def format_report(checks: list[Check], tier: Tier | None) -> str:
-    """The plain-text report `memex doctor` prints."""
+    """
+    The plain-text report `memex doctor` prints. ASCII only: Windows consoles
+    and redirected output use cp1252, where anything else can crash print().
+    """
     width = max(len(c.label) for c in checks)
     lines = ["Memex system check", ""]
     for c in checks:
         lines.append(f"  [{_MARK[c.status]}] {c.label:<{width}}  {c.value}")
         if c.fix:
-            lines.append(f"         {'':<{width}}  → {c.fix}")
+            lines.append(f"         {'':<{width}}  -> {c.fix}")
     lines.append("")
     if blocked(checks):
         lines.append("Memex can't run on this computer until the FAIL items are fixed.")
@@ -284,3 +290,23 @@ def format_report(checks: list[Check], tier: Tier | None) -> str:
         lines.append(f"Recommended answer model: {tier.llm} ({tier.label.lower()}, context {tier.num_ctx})")
         lines.append(f"Search models: {EMBED_MODEL} + {RERANKER_MODEL}")
     return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """
+    Print the report for a folder Memex would be installed in (default: the
+    current one) and return 1 if anything blocks, else 0. Needs nothing but
+    Python, so it can run before Memex is installed:
+        python utils/system_check.py [folder]
+    """
+    args = sys.argv[1:] if argv is None else argv
+    install_dir = Path(args[0]) if args else Path.cwd()
+    gpus = detect_gpus()
+    checks = run_checks(install_dir, gpus=gpus)
+    gpu = best_gpu(gpus)
+    print(format_report(checks, choose_tier(gpu.memory_mb) if gpu else None))
+    return 1 if blocked(checks) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

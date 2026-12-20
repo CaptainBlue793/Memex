@@ -7,7 +7,7 @@
 **Ask questions about your own files in plain English, and get answers that cite their sources. Everything runs on your own computer.**
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 666 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 681 tests passing
 </sub>
 
 </div>
@@ -89,13 +89,14 @@ about 0.2 seconds each to read. A typical answer is complete in **4 to 7 seconds
 - **[uv](https://docs.astral.sh/uv/)**, which installs Python 3.12 and every package from the
   lockfile. Nothing else (no conda, no manual PyTorch install) is needed.
 
-Check a computer before installing anything else:
+Check a computer before installing anything else. The check needs only Python, so it runs
+before any package (or the multi-gigabyte PyTorch build) is downloaded:
 
 ```bash
-uv run python main.py --doctor
+uv run --no-project python utils/system_check.py   # or: python utils/system_check.py
 ```
 
-It reports the GPU, driver, RAM, disk space, operating system and Ollama, and recommends the
+Once Memex is installed, `uv run python main.py --doctor` runs the same check. Either way it reports the GPU, driver, RAM, disk space, operating system and Ollama, and recommends the
 answer model the GPU can run: `qwen3:14b` with 16 GB or more, `qwen3:8b` with 12 GB, `qwen3:4b`
 with 8 GB.
 
@@ -512,7 +513,7 @@ Three conclusions follow from these results:
 uv run pytest tests/ -q
 ```
 
-The 666 tests take about three minutes. They never touch your real index: the vector store, the
+The 681 tests take about three minutes. They never touch your real index: the vector store, the
 manifest and the evaluation all run in temporary folders, and the watcher's event handling is
 tested with simulated file events. The embedding tests load the real embedding model, so the
 first run needs it in the Hugging Face cache, or a network connection to download it.

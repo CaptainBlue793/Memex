@@ -191,3 +191,10 @@ class TestEmbedderRecord:
 
     def test_empty_store_never_counts_as_changed(self, store):
         assert store.embedder_changed("anything", 4) is False
+
+    def test_model_name_case_and_spaces_are_not_a_change(self, store):
+        # Hugging Face model ids are case-insensitive; a hand-edited .env
+        # must not wipe hours of indexing.
+        _add_one(store)
+        store.ensure_embedder("BAAI/bge-m3", 4)
+        assert store.embedder_changed(" baai/BGE-M3 ", 4) is False
