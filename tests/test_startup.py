@@ -34,6 +34,7 @@ def machine(tmp_path):
     vector_store.count.return_value = 0
     vector_store.ensure_dimension.return_value = False
     vector_store.current_dimension.return_value = 1024
+    vector_store.embedder_changed.return_value = False
     state = MagicMock(ollama_running=True, installed=list(INSTALLED))
 
     st.cache_resource.clear()
@@ -333,6 +334,14 @@ def test_changing_the_search_model_stops_the_old_indexing_first(chatting):
     _wait_for(lambda: chatting.run_index.call_count == 2)
     old, new = [call.kwargs["stopped"] for call in chatting.start_watcher.call_args_list]
     assert old.is_set() and not new.is_set()
+
+
+def test_same_size_but_different_search_model_reads_everything_again(chatting):
+    """Two 1024-dim models still make incompatible vectors."""
+    chatting.vector_store.embedder_changed.return_value = True
+    _open()
+    assert not Manifest(db_path=chatting.db).index_complete()
+    chatting.vector_store.ensure_embedder.assert_called()
 
 
 def test_emptied_vector_store_means_reading_everything_again(chatting):

@@ -148,3 +148,46 @@ class TestStatsAndReset:
         assert store.count() == 3
         store.reset()
         assert store.count() == 0
+
+# ── Which embedder built the index ─────────
+
+import json
+
+SMALL = [0.1, 0.2, 0.3, 0.4]
+
+
+def _add_one(store):
+    store.upsert(ids=["a"], embeddings=[SMALL], documents=["x"], metadatas=[{"p": "x"}])
+
+
+class TestEmbedderRecord:
+
+    def test_legacy_store_is_adopted_not_reset(self, store):     # vectors, no embedder.json
+        _add_one(store)
+        assert store.embedder_changed("BAAI/bge-m3", 4) is False
+        assert store.ensure_embedder("BAAI/bge-m3", 4) is False
+        assert store.count() == 1
+        record = json.loads((store.chroma_dir / "embedder.json").read_text(encoding="utf-8"))
+        assert record == {"model": "BAAI/bge-m3", "dim": 4}
+
+    def test_same_size_different_model_resets(self, store):
+        _add_one(store)
+        store.ensure_embedder("BAAI/bge-m3", 4)
+        assert store.embedder_changed("other/model-4d", 4) is True
+        assert store.ensure_embedder("other/model-4d", 4) is True
+        assert store.count() == 0
+        record = json.loads((store.chroma_dir / "embedder.json").read_text(encoding="utf-8"))
+        assert record["model"] == "other/model-4d"
+
+    def test_legacy_store_with_another_size_resets(self, store):
+        _add_one(store)
+        assert store.embedder_changed("BAAI/bge-m3", 1024) is True
+        assert store.ensure_embedder("BAAI/bge-m3", 1024) is True and store.count() == 0
+
+    def test_same_model_is_left_alone(self, store):
+        _add_one(store)
+        store.ensure_embedder("BAAI/bge-m3", 4)
+        assert store.ensure_embedder("BAAI/bge-m3", 4) is False and store.count() == 1
+
+    def test_empty_store_never_counts_as_changed(self, store):
+        assert store.embedder_changed("anything", 4) is False

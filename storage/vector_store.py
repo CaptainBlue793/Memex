@@ -5,6 +5,7 @@
 #  All vector operations go through this class. You never directly interact with ChromaDB in the rest of the codebase.
 # ─────────────────────────────────────────
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -255,6 +256,54 @@ class VectorStore:
             self.reset()
             return True
         return False
+
+    # ── Which embedder built the index ─────
+    #
+    # Kept in a sidecar file rather than the collection's metadata: Chroma
+    # refuses metadata changes that touch hnsw:space on an existing collection.
+
+    @property
+    def _embedder_file(self) -> Path:
+        return self.chroma_dir / "embedder.json"
+
+    def _stored_embedder(self) -> dict | None:
+        try:
+            data = json.loads(self._embedder_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def embedder_changed(self, model: str, dim: int) -> bool:
+        """
+        Whether the stored vectors were made by another embedder than `model`.
+
+        An empty store never counts as changed. A store from before this
+        record existed is compared by vector size only, so upgrading keeps an
+        index whose model still matches.
+        """
+        existing_dim = self.current_dimension()
+        if existing_dim is None:
+            return False
+        stored = self._stored_embedder()
+        if stored is None:
+            return existing_dim != dim
+        return stored.get("model") != model or existing_dim != dim
+
+    def ensure_embedder(self, model: str, dim: int) -> bool:
+        """
+        Reset the store if another embedder built it, then record `model`.
+
+        Returns:
+            True if a reset happened (caller must force a full re-index).
+        """
+        changed = self.embedder_changed(model, dim)
+        if changed:
+            log.warning(f"Embedding model changed to {model} ({dim} dim) — resetting vector store")
+            self.reset()
+        self._embedder_file.write_text(
+            json.dumps({"model": model, "dim": dim}), encoding="utf-8"
+        )
+        return changed
 
     def reset(self) -> None:
 

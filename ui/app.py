@@ -142,9 +142,11 @@ def start_indexing(
         # Empty after a reset or a deleted folder, or built by a model with
         # another vector size. Noted before the reset, so that being closed
         # in between costs time rather than leaving files unsearchable.
-        if vector_store.current_dimension() != embedder.embedding_dim:
+        # So does a different model that happens to make vectors of the same size.
+        if (vector_store.current_dimension() != embedder.embedding_dim
+                or vector_store.embedder_changed(embedder.model_name, embedder.embedding_dim)):
             manifest.forget_vectors()
-        vector_store.ensure_dimension(embedder.embedding_dim)
+        vector_store.ensure_embedder(embedder.model_name, embedder.embedding_dim)
 
         indexer = BackgroundIndexer(manifest, vector_store, chunker, embedder)
         indexer.watch()
