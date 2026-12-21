@@ -16,7 +16,7 @@ from installer.desktop import memex_running
 from installer.ui.pages import (CheckPage, FoldersPage, LocationPage, Page, SetupPage, WelcomePage,
                                 repolish)
 from installer.ui.progress import FinishPage, InstallPage
-from installer.ui.theme import load_fonts, stylesheet
+from installer.ui.theme import load_fonts, stylesheet, tick_icon, window_mode
 from installer.wizard import PAGES, RAIL_LABELS, WizardState, next_label, page_blocks, to_choices
 from utils import system_check
 
@@ -59,8 +59,8 @@ class SetupWindow(QWidget):
         if (ASSETS / "memex.ico").is_file():
             self.setWindowIcon(QIcon(str(ASSETS / "memex.ico")))
         sans, mono = load_fonts(font_dir)
-        tick = ASSETS / "check.svg"
-        self.setStyleSheet(stylesheet(sans, mono, tick.as_posix() if tick.is_file() else None))
+        mode = window_mode()
+        self.setStyleSheet(stylesheet(mode, sans, mono, tick_icon(mode).as_posix()))
         self.setFixedSize(760, 520)
 
         self.pages: dict[str, Page] = {

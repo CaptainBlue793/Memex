@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from utils.paths import update_env_text
 from utils.system_check import EMBED_MODEL, RERANKER_MODEL, Tier
 
 
@@ -122,24 +123,8 @@ def model_env(tier: Tier) -> dict[str, str]:
     }
 
 
-_ENV_KEY = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
-
-
-def update_env(existing: str, values: dict[str, str]) -> str:
-    """Set KEY=value for each of `values`; every other line, comments included, is kept."""
-    out: list[str] = []
-    written: set[str] = set()
-    for line in existing.splitlines():
-        m = _ENV_KEY.match(line)
-        key = m.group(1) if m else None
-        if key in values:
-            if key not in written:          # replace the first, drop repeats
-                out.append(f"{key}={values[key]}")
-                written.add(key)
-            continue
-        out.append(line)
-    out.extend(f"{k}={v}" for k, v in values.items() if k not in written)
-    return "\n".join(out) + "\n"
+# The .env writer lives in utils/paths.py, shared with the app.
+update_env = update_env_text
 
 
 # ── <data>/settings.yaml ─────────────────────────────────────────

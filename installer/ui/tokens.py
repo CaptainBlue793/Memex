@@ -1,43 +1,38 @@
-"""Memex's colours for the installer, and the Qt stylesheet built from them.
+"""The installer's Qt stylesheet and checkbox tick, built from Memex's palette.
 
-TOKENS copies the `:root` colours in ui/styles.py; a test fails if they drift.
-No Qt import here, so the drift tests run without PySide6.
+Every colour comes from utils/palette.py, in the light or dark mode the
+window was opened in; tests/installer/test_theme.py fails on a colour written
+here. No Qt import, so those tests run without PySide6.
 """
 from __future__ import annotations
 
-TOKENS: dict[str, str] = {
-    "bg": "#000000",
-    "panel": "#161b22",
-    "card": "#1d242d",
-    "track": "#29323d",
-    "border": "#2e3843",
-    "border-strong": "#43505f",
-    "heading": "#f3f5f7",
-    "text": "#dfe4e9",
-    "text-dim": "#bec6ce",
-    "text-muted": "#9da6b0",
-    "text-faint": "#86909a",
-    "accent-1": "#a7f3e6",
-    "accent-3": "#2ecdb8",
-    "accent-4": "#14a294",
-    "accent-tint": "#0f2a28",
-    "accent-edge": "#1d4a45",
-    "on-accent": "#0f1215",
-    "ok-bg": "#12281a",
-    "ok-fg": "#62d96f",
-    "ok-edge": "#204a2b",
-    "busy-bg": "#2b2410",
-    "busy-fg": "#f0c53f",
-    "busy-edge": "#4c3d14",
-    "err-bg": "#2e1616",
-    "err-fg": "#ff6b6b",
-    "err-edge": "#55211f",
-}
+import tempfile
+from pathlib import Path
+
+from utils.palette import palette
+
+_TICK_PATH = "M3.5 7.8l2.6 2.6 5.4-5.6"
 
 
-def stylesheet(sans: str = "Inter", mono: str = "Fira Code", check_icon: str | None = None) -> str:
-    """The QSS for the whole wizard. Widgets are picked out by objectName and dynamic properties."""
-    t = TOKENS
+def tick_svg(mode: str) -> str:
+    """The checkbox tick, drawn in the colour text takes on an accent fill."""
+    colour = palette(mode)["on-accent"]
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 15 15">'
+            f'<path d="{_TICK_PATH}" fill="none" stroke="{colour}" stroke-width="2" '
+            'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+
+def tick_icon(mode: str) -> Path:
+    """tick_svg(mode) written to a temporary file, for the stylesheet's url()."""
+    path = Path(tempfile.gettempdir()) / f"memex-check-{mode}.svg"
+    path.write_text(tick_svg(mode), encoding="utf-8")
+    return path
+
+
+def stylesheet(mode: str, sans: str = "Inter", mono: str = "Fira Code",
+               check_icon: str | None = None) -> str:
+    """The QSS for the whole wizard in `mode`. Widgets are picked out by objectName and dynamic properties."""
+    t = palette(mode)
     tick = (f"QCheckBox::indicator:checked {{ image: url({check_icon}); }}\n" if check_icon else "")
     return tick + f"""
 * {{ font-family: "{sans}"; font-size: 13px; color: {t['text']}; }}
@@ -46,6 +41,7 @@ QWidget#body, QStackedWidget, QStackedWidget > QWidget {{ background: {t['bg']};
 
 #rail {{ background: {t['panel']}; border-right: 1px solid {t['border']}; }}
 #brand {{ color: {t['heading']}; font-weight: 600; }}
+#title {{ color: {t['heading']}; }}
 #step {{ color: {t['text-faint']}; font-size: 12.5px; padding: 6px 14px;
          border-left: 2px solid transparent; }}
 #step[state="done"] {{ color: {t['text-dim']}; }}

@@ -19,6 +19,7 @@ from streamlit.testing.v1 import AppTest
 
 from storage.manifest import Manifest
 from utils.model_manager import EmbeddingManager, ModelInfo, OllamaManager
+from utils.palette import streamlit_theme
 
 APP = str(Path(__file__).resolve().parents[1] / "ui" / "app.py")
 
@@ -348,3 +349,69 @@ def test_emptied_vector_store_means_reading_everything_again(chatting):
     chatting.vector_store.current_dimension.return_value = None
     _open()
     assert not Manifest(db_path=chatting.db).index_complete()
+
+
+# ── Light and dark ─────────────────────────
+
+@pytest.fixture
+def theme_home(chatting, tmp_path):
+    """Save the appearance choice to a temporary .env, and restore Streamlit's theme after."""
+    os.environ["MEMEX_HOME"] = str(tmp_path / "home")      # patch.dict in `machine` restores it
+    os.environ["MEMEX_THEME"] = "system"
+    saved = {k: st._config.get_option(f"theme.{k}") for k in streamlit_theme("light")}
+    yield tmp_path / "home"
+    for k, v in saved.items():
+        st._config.set_option(f"theme.{k}", v)
+
+
+def test_appearance_switch_starts_on_the_saved_choice(theme_home):
+    os.environ["MEMEX_THEME"] = "light"
+    app = _open()
+    assert app.sidebar.radio(key="appearance").value == "Light"
+
+
+def test_appearance_switch_saves_and_applies_the_choice(theme_home):
+    app = _open()
+    app.sidebar.radio(key="appearance").set_value("Dark").run()
+    assert not app.exception
+    assert "MEMEX_THEME=dark" in (theme_home / ".env").read_text(encoding="utf-8")
+    assert st._config.get_option("theme.base") == "dark"
+    assert st._config.get_option("theme.backgroundColor") == streamlit_theme("dark")["backgroundColor"]
+
+
+def test_launch_passes_theme_flags():
+    import main
+    with patch.object(main.subprocess, "Popen") as popen, \
+            patch.object(main, "resolved_mode", return_value="dark"):
+        main.launch_streamlit()
+    cmd = popen.call_args.args[0]
+    at = cmd.index("--theme.base")
+    assert cmd[at:at + 2] == ["--theme.base", "dark"]
+    assert "--theme.backgroundColor" in cmd
+
+
+def test_appearance_switch_keeps_the_other_sidebar_choices(theme_home):
+    app = _open()
+    app.sidebar.radio(key="view").set_value("Analytics").run()
+    app.sidebar.radio(key="appearance").set_value("Dark").run()
+    assert not app.exception
+    assert app.sidebar.radio(key="view").value == "Analytics"
+    assert app.session_state["view"] == "Analytics"
+    assert len(app.chat_input) == 0                  # still on the Analytics page
+
+
+def test_appearance_switch_never_mixes_modes(theme_home):
+    # Streamlit sends the theme before the switch's callback runs, so the run
+    # the switch starts must still draw the CSS in the old mode; only the
+    # rerun that follows is sent, and drawn, in the new one.
+    import ui.styles
+    os.environ["MEMEX_THEME"] = "light"
+    from ui.theme import set_streamlit_theme
+    set_streamlit_theme("light")
+    drawn = []
+    real = ui.styles.inject_css
+    with patch("ui.styles.inject_css", side_effect=lambda mode: (drawn.append(mode), real(mode))):
+        app = _open()
+        app.sidebar.radio(key="appearance").set_value("Dark").run()
+    assert not app.exception
+    assert drawn == ["light", "light", "dark"]

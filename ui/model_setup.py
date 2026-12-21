@@ -12,7 +12,7 @@ import streamlit as st
 from ui.components import BRAIN_IMG
 from utils.model_manager import OllamaManager, EmbeddingManager, validate_models_config
 from utils.logger import get_logger
-from utils.paths import env_file
+from utils.paths import save_env
 
 log = get_logger(__name__)
 
@@ -251,30 +251,7 @@ def _render_embed_picker(embed_mgr: EmbeddingManager) -> None:
 
 def save_model_config(llm_model: str, embed_model: str) -> None:
     """Persist selected models to .env only — never touches config.yaml."""
-    os.environ["OLLAMA_MODEL"] = llm_model
-    os.environ["EMBED_MODEL"]  = embed_model
-
-    env_path = env_file()
-    lines    = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-    updated  = {}
-    new_lines = []
-
-    for line in lines:
-        if line.startswith("OLLAMA_MODEL="):
-            new_lines.append(f"OLLAMA_MODEL={llm_model}")
-            updated["OLLAMA_MODEL"] = True
-        elif line.startswith("EMBED_MODEL="):
-            new_lines.append(f"EMBED_MODEL={embed_model}")
-            updated["EMBED_MODEL"] = True
-        else:
-            new_lines.append(line)
-
-    if "OLLAMA_MODEL" not in updated:
-        new_lines.append(f"OLLAMA_MODEL={llm_model}")
-    if "EMBED_MODEL" not in updated:
-        new_lines.append(f"EMBED_MODEL={embed_model}")
-
-    env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    save_env({"OLLAMA_MODEL": llm_model, "EMBED_MODEL": embed_model})
     log.info(f"Saved to .env — LLM={llm_model} Embed={embed_model}")
 
 

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBox
 from installer import desktop
 from installer.choices import read_record
 from installer.ui.pages import _label
-from installer.ui.theme import GradientTitle, load_fonts, stylesheet
+from installer.ui.theme import PageTitle, load_fonts, stylesheet, tick_icon, window_mode
 from installer.ui.window import ASSETS, REPO_FONTS
 
 
@@ -27,14 +27,14 @@ class UninstallWindow(QWidget):
         if (ASSETS / "memex.ico").is_file():
             self.setWindowIcon(QIcon(str(ASSETS / "memex.ico")))
         sans, mono = load_fonts(font_dir)
-        tick = ASSETS / "check.svg"
-        self.setStyleSheet(stylesheet(sans, mono, tick.as_posix() if tick.is_file() else None))
+        mode = window_mode()
+        self.setStyleSheet(stylesheet(mode, sans, mono, tick_icon(mode).as_posix()))
         self.setMinimumWidth(560)
 
         column = QVBoxLayout(self)
         column.setContentsMargins(22, 20, 22, 16)
         column.setSpacing(6)
-        column.addWidget(GradientTitle("Uninstall Memex"))
+        column.addWidget(PageTitle("Uninstall Memex"))
         record = read_record(self.app_dir)
         self.record = record
 

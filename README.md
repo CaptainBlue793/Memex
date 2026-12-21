@@ -7,7 +7,7 @@
 **Ask questions about your own files in plain English, and get answers that cite their sources. Everything runs on your own computer.**
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 856 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 922 tests passing
 </sub>
 
 <p>
@@ -245,6 +245,13 @@ Every finished answer is saved together with its sources. A refresh or restart b
 most recent chat, and the sidebar lists the earlier ones. **New chat** starts a conversation
 without the earlier questions as context. **Delete this chat** asks for confirmation and then
 removes the chat permanently.
+
+### Appearance
+
+Memex comes in a light and a dark theme, and follows the light or dark setting of Windows (or
+GNOME on Linux). The **Appearance** switch at the bottom of the sidebar overrides it: *System*,
+*Light* or *Dark*. Memex remembers the choice. The setup program and the uninstaller follow
+the system setting.
 
 ### Analytics
 
@@ -570,7 +577,7 @@ Three conclusions follow from these results:
 uv run --group installer --group release pytest tests/ -q
 ```
 
-The 856 tests take about three minutes (without the two groups, the setup wizard's tests are
+The 922 tests take about three minutes (without the two groups, the setup wizard's tests are
 skipped). They never touch your real index: the vector store, the
 manifest and the evaluation all run in temporary folders, and the watcher's event handling is
 tested with simulated file events. The embedding tests load the real embedding model, so the

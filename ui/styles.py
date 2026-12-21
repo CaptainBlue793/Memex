@@ -1,38 +1,35 @@
 # ─────────────────────────────────────────
 #  Memex — Personal AI Second Brain
 #  ui/styles.py
-#  CSS on top of Streamlit's built-in DARK theme.
+#  CSS on top of Streamlit's own theme, in light or dark.
 #
-#  Design brief: "ink". A true-black ground, slate surfaces that step lighter as
-#  they rise, one bright turquoise accent, and a lot of breathing room. High
-#  contrast; nothing shouts.
+#  Design brief: "Nordic". Cool, crisp white with slate chrome and one calm
+#  blue accent; the dark twin is deep navy. Minimalist: flat colour only, a
+#  lot of breathing room, nothing shouts.
 #
 #  Three rules the rest of the file follows:
-#    1. GRADIENTS ARE FOR MAIN-PAGE TITLES AND HEADERS ONLY. Every other
-#       element takes a flat colour from the accent scale. Exactly four rules
-#       carry --accent-title: .memex-title, .memex-empty-title,
-#       .memex-setup-title, and the stChatMessage h1/h2/h3 answer headings.
-#       (.memex-header::after is a fifth gradient, but a decorative rule with
-#       its own ramp rather than the title one.) The SIDEBAR is chrome and
-#       stays flat — the logo included. Any gradient-TEXT rule also needs
-#       `width: fit-content`, or the ramp spreads across the whole block and
-#       the glyphs sample a slice of it too thin to read as a gradient.
-#    2. All colour lives in the :root block below — the accent gets re-themed
-#       often, so no rule further down hard-codes a hex value. That discipline
-#       is what made the light→dark flip a single-block edit: every rule below
-#       reads tokens, so none of them had to change.
-#    3. The tokens are named for their ROLE, not their value — --accent-*, not
-#       --maroon-*; --bg, not --paper. The hue has changed six times and the
-#       base has flipped twice, and role names survive both.
-#
-#  The tokens --bg / --panel / --text / --accent-3 are duplicated in
-#  .streamlit/config.toml so the native widgets match; change both together.
+#    1. NO COLOUR IS WRITTEN HERE. Every colour comes from utils/palette.py:
+#       root_css(mode) turns the palette into the :root variables, and the
+#       rules below only read var(--…). tests/test_styles.py fails on a colour
+#       literal in MEMEX_CSS. Streamlit's own widgets get the same palette
+#       through utils.palette.streamlit_theme (ui/theme.py).
+#    2. The tokens are named for their ROLE, not their value — --accent-*, not
+#       --blue-*; --bg, not --paper — so both modes share every rule.
+#       --accent-1 carries the most contrast against --bg and --accent-4 the
+#       least, in either mode; --accent-3 is THE accent.
+#    3. NO GRADIENTS. Titles and answer headings are flat --heading; the
+#       header rule is a flat hairline. (The old dark "ink" theme ramped its
+#       titles; a minimalist light theme reads better without.)
 # ─────────────────────────────────────────
 
-import re
+import streamlit as st
+
+from utils.palette import palette
+
+# The only :root variables that aren't colours.
+LAYOUT_TOKENS: dict[str, str] = {"radius-sm": "8px", "radius": "12px"}
 
 MEMEX_CSS = """
-<style>
 /* ── Bundled webfonts ─────────────────────
    Served from ui/static/ by Streamlit's static file server
    ([server] enableStaticServing in .streamlit/config.toml). Bundled rather
@@ -52,97 +49,6 @@ MEMEX_CSS = """
     font-style: normal;
     font-display: swap;
 }
-
-:root {
-    /* ── Surfaces ── true black ground, each step LIGHTER than the last.
-       Elevation inverts in dark mode: a raised surface is lighter than what it
-       sits on, so --bg < --panel < --card.
-       These were warm red-leaning greys to echo the accent, but against a pure
-       black ground they read brown/muddy rather than neutral, so the chrome is
-       now a COOL blue-grey (slate). Slate chrome + a turquoise accent is the
-       whole colour story: near-neutral surfaces, one saturated accent. Slate
-       and turquoise are neighbours on the wheel, so the accent earns its
-       separation through saturation and lightness, not hue. */
-    --bg:            #000000;   /* Streamlit backgroundColor */
-    --panel:         #161b22;   /* Streamlit secondaryBackgroundColor (sidebar) */
-    --card:          #1d242d;   /* raised: cards, inputs, chips */
-    --track:         #29323d;   /* empty meter / slider troughs */
-    --border:        #2e3843;   /* hairline */
-    --border-strong: #43505f;
-
-    /* On a dark ground a shadow can't be a soft grey wash — only near-black at
-       the edge of a lighter surface reads as depth. The lighter --card is doing
-       most of the elevation work now; these just seat it. */
-    --shadow-sm:     0 1px 2px rgba(0, 0, 0, 0.35);
-    --shadow-md:     0 2px 10px rgba(0, 0, 0, 0.45);
-    --shadow-lg:     0 10px 32px rgba(0, 0, 0, 0.55);
-
-    --radius-sm:     8px;
-    --radius:        12px;
-
-    /* ── Ink ── near-white down to a mid grey. Cooled to match the slate
-       surfaces: these were warm greys chosen for the old red-leaning chrome,
-       and left warm they read faintly pink on slate. Ratios measured against
-       every surface; each step clears AA for small text, so any of them is
-       safe even at 0.65rem. --text-faint is the floor; don't go dimmer (the
-       ranked-source list puts it on --card, the least forgiving surface). */
-    --heading:       #f3f5f7;
-    --text:          #dfe4e9;
-    --text-dim:      #bec6ce;
-    --text-muted:    #9da6b0;
-    --text-faint:    #86909a;
-
-    /* ── Turquoise accent ── aqua, light-first for a dark ground.
-       The ROLE ordering is what the rules below depend on: --accent-1 carries
-       the most contrast, --accent-4 the least. Keep that and a re-theme stays
-       a pure value swap — this hue change touched nothing outside :root.
-       Turquoise is a cool hue on cool slate chrome, so --accent-3 is kept
-       saturated and bright; a muted teal would sink into the surfaces.
-       --accent-3 is THE accent: anything that isn't a title uses it flat. */
-    --accent-1:      #a7f3e6;   /* lightest — gradient start */
-    --accent-2:      #5fdccb;
-    --accent-3:      #2ecdb8;   /* text, icons, and as a button fill */
-    --accent-4:      #14a294;   /* decorative fills (meters, bars) */
-    --accent-soft:   rgba(46, 205, 184, 0.38);  /* borders */
-    --accent-faint:  rgba(46, 205, 184, 0.10);  /* hovers */
-    --accent-tint:   #0f2a28;                   /* solid tinted fill */
-    --accent-edge:   #1d4a45;                   /* border for a tinted fill */
-    --accent-glow:   rgba(46, 205, 184, 0.25);  /* focus rings */
-    /* FLIPPED with the base: the accent is now a LIGHT colour, so text on top
-       of an accent fill has to be dark. White on --accent-3 is only 3.6:1. */
-    --on-accent:     #0f1215;
-
-    /* ── Semantic ── deliberately NOT themed: ok/busy/failed stay
-       green/amber/red, in dark-mode tints. Which one needs pushing away from
-       the accent moves with the hue: --err-fg was forced orange to separate it
-       from the old rose accent and is now free to be a true red, while --ok-fg
-       is pulled toward leaf green, away from turquoise. */
-    --ok-bg:   #12281a;  --ok-fg:   #62d96f;  --ok-edge:   #204a2b;
-    --busy-bg: #2b2410;  --busy-fg: #f0c53f;  --busy-edge: #4c3d14;
-    --err-bg:  #2e1616;  --err-fg:  #ff6b6b;  --err-edge:  #55211f;
-
-    /* GRADIENTS: TITLES AND HEADERS ONLY. Pale aqua → deep teal — the mirror
-       of the light theme's deep → light, so it still starts at maximum
-       contrast and ramps toward the background. */
-    --accent-title:  linear-gradient(100deg, var(--accent-1) 0%,
-                                     var(--accent-3) 50%, var(--accent-4) 100%);
-
-    /* ── Chart series ── read by ui/analytics.py via css_token(), since Altair
-       takes colours as values rather than CSS variables. --accent-3 is too
-       light to be a data mark on black (OKLCH L 0.77, above the 0.48–0.67
-       band marks need), so series 1 steps down to --accent-4's value. Series
-       2 is violet: clear of turquoise for every colour-vision type and of the
-       green/amber/red status hues. Validated as a pair against --bg and
-       --card (worst CVD ΔE 12.7, normal-vision ΔE 20.3, both ≥ 3:1). A chart
-       never needs a third series; if one does, re-run the validator. */
-    --series-1:      #14a294;
-    --series-2:      #9085e9;
-}
-
-/* Gradient TEXT technique, used only by the title/header rules below:
-   background + background-clip:text + transparent text-fill. Each use also
-   sets a solid `color` first, so a browser without background-clip:text
-   renders an accent-coloured heading instead of an invisible one. */
 
 html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     font-family: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui,
@@ -172,24 +78,13 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     line-height: 1.75 !important;
     color: var(--text);
 }
-/* HEADERS — gradient. Section headings the model emits inside an answer are
-   main-page headers, so they take the title ramp like the page title does.
-   `width: fit-content` is load-bearing: these are block elements, so without
-   it the gradient is computed across the full column width and a short heading
-   samples only a thin slice of the ramp, reading as a flat colour. */
+/* HEADERS — flat. Section headings the model emits inside an answer. */
 [data-testid="stChatMessage"] h1,
 [data-testid="stChatMessage"] h2,
 [data-testid="stChatMessage"] h3 {
     letter-spacing: -0.015em;
-    width: fit-content;
-    color: var(--accent-2);
-    background: var(--accent-title);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    color: var(--heading);
 }
-/* Headings deeper than h3 stay flat — an answer with six heading levels would
-   otherwise be all gradient and no hierarchy. */
 [data-testid="stChatMessage"] h4,
 [data-testid="stChatMessage"] h5,
 [data-testid="stChatMessage"] h6 {
@@ -261,8 +156,7 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
 /* Sidebar lockup: logo + wordmark on one line, so the logo is sized to the
    wordmark's cap height rather than to a hero scale. */
 .memex-logo-icon { font-size: 1.75rem; line-height: 1; }
-/* FLAT — the gradient is a main-page device only. The sidebar is chrome: it
-   keeps a single flat accent so the page title is the one thing that ramps. */
+/* The wordmark takes the flat accent: the sidebar is chrome. */
 .memex-logo-text {
     font-size: 1.5rem; font-weight: 800; letter-spacing: -0.03em;
     color: var(--accent-3);
@@ -339,48 +233,32 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
 
 /* ── Main header ───────────────────────────*/
 .memex-header { margin-bottom: 1.75rem; text-align: center; }
-/* The mark sits above the title rather than inline with it: the title is
-   gradient TEXT, and a mask-painted span inside that box would take a flat
-   currentColor and read as a mismatch beside the ramped letters. */
 /* Page header — 72px, close to the README's 96px lockup. */
 .memex-mark { font-size: 4.5rem; line-height: 1; margin-bottom: 0.6rem; }
-/* TITLE — gradient */
+/* TITLE — flat */
 .memex-title {
     font-size: 2.35rem; font-weight: 800; letter-spacing: -0.04em;
-    line-height: 1.15;
-    /* Shrink the box to the glyphs (and re-centre it) so the ramp spans the
-       word. As a full-width block, a centred title samples only the middle of
-       the gradient and reads as one flat colour. */
-    width: fit-content; margin: 0 auto;
-    color: var(--accent-2);
-    background: var(--accent-title);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    line-height: 1.15; margin: 0 auto;
+    color: var(--heading);
 }
 .memex-subtitle {
     font-size: 0.92rem; color: var(--text-muted); margin-top: 0.5rem;
 }
-/* HEADER rule — gradient, strongest at the centre, fading to nothing. */
+/* HEADER rule — a flat hairline. */
 .memex-header::after {
     content: ""; display: block; height: 1px; width: 200px;
     margin: 1.35rem auto 0; border-radius: 1px;
-    background: linear-gradient(90deg, transparent, var(--accent-soft),
-                                var(--accent-3), var(--accent-soft), transparent);
+    background: var(--border);
 }
 
 /* ── Empty state ───────────────────────────*/
 .memex-empty { text-align: center; padding: 3rem 2rem 1.5rem; }
 .memex-empty-icon { font-size: 4rem; line-height: 1; margin-bottom: 1.1rem; }
-/* TITLE — gradient */
+/* TITLE — flat */
 .memex-empty-title {
     font-size: 1.5rem; font-weight: 700; letter-spacing: -0.025em;
-    width: fit-content; margin: 0 auto 0.5rem;   /* see .memex-title */
-    color: var(--accent-2);
-    background: var(--accent-title);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    margin: 0 auto 0.5rem;
+    color: var(--heading);
 }
 .memex-empty-sub {
     font-size: 0.94rem; color: var(--text-muted); line-height: 1.7;
@@ -558,8 +436,7 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     color: var(--heading); letter-spacing: -0.02em;
 }
 .memex-stat-sub { font-size: 0.76rem; color: var(--text-muted); margin-top: 0.35rem; }
-/* Page section heading — the sidebar's tick label, at page scale. Flat: it's
-   a sub-heading, and the gradient belongs to the page title alone. */
+/* Page section heading — the sidebar's tick label, at page scale. */
 .memex-page-section {
     font-size: 1.02rem; font-weight: 700; color: var(--heading);
     margin: 2.2rem 0 0.2rem; padding-left: 12px; position: relative;
@@ -584,15 +461,11 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
 /* ── Model setup page ──────────────────────*/
 .memex-setup-hero { text-align: center; padding: 2.5rem 1rem 1.75rem; }
 .memex-setup-mark { font-size: 4.5rem; line-height: 1; margin-bottom: 0.8rem; }
-/* TITLE — gradient */
+/* TITLE — flat */
 .memex-setup-title {
     font-size: 2.6rem; font-weight: 800; letter-spacing: -0.045em;
-    width: fit-content; margin: 0 auto 0.6rem;   /* see .memex-title */
-    color: var(--accent-2);
-    background: var(--accent-title);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    margin: 0 auto 0.6rem;
+    color: var(--heading);
 }
 .memex-setup-sub {
     font-size: 0.96rem; color: var(--text-muted); max-width: 440px;
@@ -735,28 +608,37 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     border: 3px solid var(--bg);   /* inset look — thumb floats in the gutter */
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--accent-soft); }
-</style>
 """
 
+_active_mode = "light"
 
-_ROOT_BLOCK = re.search(r":root\s*\{(.*?)\n\}", MEMEX_CSS, re.DOTALL)
+
+def root_css(mode: str) -> str:
+    """The :root block for `mode`: every palette colour, then the layout tokens."""
+    tokens = {**palette(mode), **LAYOUT_TOKENS}
+    body = "".join(f"    --{name}: {value};\n" for name, value in tokens.items())
+    return ":root {\n" + body + "}\n"
 
 
-def css_token(name: str) -> str:
+def active_mode() -> str:
+    """The mode of the CSS last injected into the page ("light" before any)."""
+    return _active_mode
+
+
+def css_token(name: str, mode: str | None = None) -> str:
     """
-    The value of a `--name` token from the :root block above.
-
-    For code that needs a colour as a plain value (Altair chart specs), so the
-    :root block stays the only place a colour is written down.
+    A palette colour as a plain value, for code that can't read CSS variables
+    (Altair chart specs). Defaults to the mode the page's CSS was injected in,
+    so charts always match the page around them.
     """
-    assert _ROOT_BLOCK is not None, "styles.py: :root block not found"
-    match = re.search(rf"--{re.escape(name)}:\s*([^;]+);", _ROOT_BLOCK.group(1))
-    if match is None:
-        raise KeyError(f"No --{name} token in styles.py :root")
-    return match.group(1).strip()
+    tokens = palette(mode or _active_mode)
+    if name not in tokens:
+        raise KeyError(f"No --{name} token in utils/palette.py")
+    return tokens[name]
 
 
-def inject_css():
-    """Inject Memex CSS into the Streamlit page."""
-    import streamlit as st
-    st.markdown(MEMEX_CSS, unsafe_allow_html=True)
+def inject_css(mode: str) -> None:
+    """Inject Memex CSS, in `mode`'s colours, into the Streamlit page."""
+    global _active_mode
+    _active_mode = mode
+    st.markdown("<style>\n" + root_css(mode) + MEMEX_CSS + "</style>", unsafe_allow_html=True)

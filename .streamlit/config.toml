@@ -1,17 +1,18 @@
 # ─────────────────────────────────────────
 #  Memex — Streamlit theme
-#  Dark "ink" theme, bright turquoise accent. The colours here are the SAME
-#  values as the --bg / --panel / --text / --accent-3 tokens at the top of
-#  ui/styles.py, so native Streamlit widgets and the custom .memex-* components
-#  share one palette. Change a colour in both places or they drift apart.
+#  Generated defaults, not the source of truth: these are
+#  utils.palette.streamlit_theme("light"), what Streamlit shows before Memex's
+#  first script run. main.py passes the right mode's values as --theme.* flags
+#  at launch, and ui/theme.py switches them while Memex runs. Change colours in
+#  utils/palette.py; tests/test_styles.py fails if this block drifts from it.
 # ─────────────────────────────────────────
 
 [theme]
-base                     = "dark"
-primaryColor             = "#2ecdb8"   # --accent-3  (turquoise accent)
-backgroundColor          = "#000000"   # --bg        (true black)
-secondaryBackgroundColor = "#161b22"   # --panel     (sidebar, widget surfaces)
-textColor                = "#dfe4e9"   # --text
+base                     = "light"
+primaryColor             = "#2F5BD3"   # accent-3
+backgroundColor          = "#F8FAFC"   # bg
+secondaryBackgroundColor = "#EEF2F6"   # panel
+textColor                = "#1E293B"   # text
 
 [browser]
 gatherUsageStats = false

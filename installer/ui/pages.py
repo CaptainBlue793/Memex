@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLab
 
 from installer.choices import (EVERYTHING, SIZES_GB, default_folders, folder_setting,
                                ollama_models_dir, space_by_drive)
-from installer.ui.theme import GradientTitle
+from installer.ui.theme import PageTitle
 from installer.wizard import DECIDED_LATER, WizardState, _expand, blocking_checks, to_choices
 from utils.system_check import TIERS, Check, allowed_tiers, choose_tier
 
@@ -68,7 +68,7 @@ class Page(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(4)
-        self.title_label = GradientTitle(self.title)
+        self.title_label = PageTitle(self.title)
         self.subtitle_label = _label(self.subtitle, "subtitle", wrap=True)
         outer.addWidget(self.title_label)
         outer.addWidget(self.subtitle_label)

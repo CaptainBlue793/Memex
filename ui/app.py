@@ -22,6 +22,7 @@ from ui.model_setup import (
     saved_models_ready,
 )
 from ui.styles import inject_css
+from ui.theme import finish_theme, prepare_theme, render_appearance_switch
 from ui.analytics import render_analytics
 from ui.components import (
     BRAIN_IMG,
@@ -91,7 +92,7 @@ st.set_page_config(
     layout     = ui_cfg.get("layout",     "wide"),
     initial_sidebar_state = "expanded",
 )
-inject_css()
+inject_css(prepare_theme())
 
 
 # ── Resource initialisation ─────────────────────────────────────────
@@ -328,6 +329,8 @@ def _render_sidebar(
             st.markdown("This can't be undone.")
             st.button("Delete", key="confirm_delete_chat", type="primary",
                       on_click=_delete_chat, args=(chats, chat_id))
+
+    render_appearance_switch()
 
     # Footer reflects the active answer backend so the "local" claim stays honest.
     provider = os.getenv("LLM_PROVIDER", "ollama").lower()
@@ -569,3 +572,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    finish_theme()   # after every widget is drawn (ui/theme.py)
