@@ -193,3 +193,16 @@ def test_an_update_waits_for_memex_to_close(qtbot, make_window):
     w.go_next()
     assert w.current_page() == "folders" and started == []
     assert "Close Memex" in w.reason_label.text()
+
+
+# ── found in the Part 3 frozen end-to-end ─────────────────────────
+
+def test_an_added_folder_shows_its_path_once(qtbot, make_window, tmp_path, monkeypatch):
+    from installer.ui import pages
+    notes = tmp_path / "Notes"
+    monkeypatch.setattr(pages.QFileDialog, "getExistingDirectory", lambda *a, **kw: str(notes))
+    w = make_window()
+    walk_to(qtbot, w, "folders")
+    page = w.page("folders")
+    page._add_folder()
+    assert page.boxes[str(notes)].text() == str(notes)
