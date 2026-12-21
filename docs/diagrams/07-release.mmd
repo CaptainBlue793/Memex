@@ -1,0 +1,35 @@
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 10}}}%%
+flowchart TB
+    subgraph PREP["1 · Prepare"]
+        direction LR
+        VER["{icon:tabler:git-commit}<b>Version</b><br/>__version__ in<br/>installer/__init__.py"] --> TESTS["{icon:tabler:test-pipe}<b>Tests</b><br/>pytest, installer<br/>+ release groups"] --> TAG["{icon:tabler:tag}<b>Tag</b><br/>v + __version__"]
+    end
+    subgraph BUILD["2 · Build · installer/build.py, in its own environment"]
+        direction LR
+        REF{"Clean tree,<br/>tag = HEAD<br/>= version?"} -->|yes| MAKE["{icon:tabler:hammer}<b>Build the exe</b><br/>PyInstaller<br/>+ bundled uv"] --> SIZE{"Under 150 MB,<br/>no heavy<br/>libraries?"}
+        SIZE -->|yes| EXE[("{icon:logos:microsoft-windows-icon}<b>MemexSetup.exe</b><br/>SHA256SUMS.txt")]
+        REF -->|no| REFUSE("{icon:tabler:hand-stop}<b>Build fails</b><br/>and says why")
+        SIZE -->|no| REFUSE
+    end
+    subgraph TEST["3 · Test on Windows"]
+        direction LR
+        SANDBOX["{icon:tabler:box}<b>Clean machine</b><br/>Windows Sandbox<br/>install + uninstall"] --> UPDATE["{icon:tabler:arrow-back-up}<b>Update</b><br/>over the previous<br/>release"]
+    end
+    subgraph SHIP["4 · Publish"]
+        direction LR
+        PUSH["{icon:tabler:upload}<b>Push</b><br/>main + the tag"] --> REL["{icon:logos:github-icon}<b>GitHub release</b><br/>exe · checksums<br/>notices"] --> LINK("{icon:tabler:world-check}<b>Check the link</b><br/>latest download<br/>200, same size")
+    end
+    PREP ==> BUILD
+    BUILD ==>|"the built exe"| TEST
+    TEST ==>|"both pass"| SHIP
+
+%%include classes.mmd
+    class VER,TESTS,TAG,MAKE,SANDBOX,UPDATE,PUSH process
+    class REF,SIZE decision
+    class REFUSE stop
+    class EXE storage
+    class REL,LINK input
+    style PREP fill:#3B82F614,stroke:#3B82F6,stroke-dasharray:4 3
+    style BUILD fill:#22C55E14,stroke:#22C55E,stroke-dasharray:4 3
+    style TEST fill:#EAB30814,stroke:#EAB308,stroke-dasharray:4 3
+    style SHIP fill:#F9731614,stroke:#F97316,stroke-dasharray:4 3

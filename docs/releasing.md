@@ -6,6 +6,10 @@ A release is one `MemexSetup.exe` attached to a GitHub release, with `SHA256SUMS
 The exe is built on Windows from a clean tree at a tag. The wizard inside it and the Memex
 files it installs come from the same commit, so the build refuses anything else.
 
+<p align="center">
+  <img src="../images/diagrams/07-release.svg" alt="Releasing: set the version, run the tests and tag; the build checks the tree and tag, builds the exe with PyInstaller and bundled uv, and checks its size and libraries; the exe is tested on a clean machine and as an update, then pushed, released on GitHub and its download link checked">
+</p>
+
 ## Checklist
 
 1. **Version.** Set `__version__` in `installer/__init__.py` (for example `0.2.0`) and commit.

@@ -12,9 +12,11 @@ Ollama) drawn into the boxes.
 | `03-answering.mmd` | Answering a question |
 | `04-startup.mmd` | Opening the app |
 | `05-data-storage.mmd` | Data storage |
+| `06-install.mmd` | Installing on Windows (README, *Install on Windows*) |
+| `07-release.mmd` | Releasing (`docs/releasing.md`) |
 | `classes.mmd` | The colour classes the flowcharts share |
 
-To change a diagram, edit its `.mmd` file, then render all five again:
+To change a diagram, edit its `.mmd` file, then render them all again:
 
 ```bash
 cd docs/diagrams

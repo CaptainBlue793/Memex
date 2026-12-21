@@ -130,6 +130,10 @@ with 8 GB.
 5. On the last screen, choose the Start-menu and desktop shortcuts and **Launch Memex now**.
    Memex opens in your browser and starts reading the folders you chose.
 
+<p align="center">
+  <img src="images/diagrams/06-install.svg" alt="Installing on Windows: after the system check passes you choose the answer model, the app and data folders and the folders to read; setup then unpacks Memex, installs Python and its libraries, Ollama if missing, the three models, the settings and the shortcuts. Pause and Retry resume from the step that stopped; Cancel removes the app folder of a new install only; the data folder is never removed">
+</p>
+
 **Updating:** run a newer `MemexSetup.exe`. It finds the existing install, keeps your folders,
 index and settings, and only downloads what changed.
 

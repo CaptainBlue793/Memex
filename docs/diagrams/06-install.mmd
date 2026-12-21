@@ -1,0 +1,32 @@
+%%{init: {"flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 10}}}%%
+flowchart TB
+    subgraph CHOOSE["1 · You choose · screens 1–5 · installer/ui/pages.py"]
+        direction LR
+        EXE(["{icon:logos:microsoft-windows-icon}<b>MemexSetup.exe</b>"]) --> CHECK{"System<br/>check<br/>passes?"}
+        CHECK -->|"blocked: fix it,<br/>then Check again"| CHECK
+        CHECK -->|yes| TIER["{icon:tabler:cpu}<b>Setup</b><br/>answer model<br/>for your GPU"] --> WHERE["{icon:tabler:folder}<b>Location</b><br/>app folder<br/>data folder"] --> READS["{icon:tabler:folders}<b>Folders</b><br/>what Memex<br/>reads"]
+    end
+    subgraph RUN["2 · Setup installs · screen 6 · installer/steps.py"]
+        direction LR
+        UNPACK["{icon:tabler:file-zip}<b>Unpack</b><br/>Memex's files"] --> PY["{icon:logos:python}<b>Python +<br/>libraries</b><br/>uv sync"] --> OLL["{icon:logos:ollama}<b>Ollama</b><br/>only if missing"] --> MODELS["{icon:devicon:huggingface}<b>Three models</b><br/>answer · search<br/>ranking"] --> SETTINGS[("{icon:tabler:settings}<b>Settings</b><br/>.env<br/>settings.yaml")] --> LINKS["{icon:tabler:link}<b>Shortcuts</b><br/>+ Installed apps<br/>entry"]
+    end
+    subgraph STOPS["If it stops partway · the data folder is never removed"]
+        direction LR
+        PAUSE(["{icon:tabler:player-pause}<b>Pause</b><br/>resumes from<br/>that step"]) ~~~ FAIL(["{icon:tabler:refresh}<b>A step fails</b><br/>Retry resumes from it<br/>giving up = Cancel"]) ~~~ CANCEL(["{icon:tabler:x}<b>Cancel</b><br/>new install: app folder removed<br/>update: stops between steps"])
+    end
+    CHOOSE ==>|"your choices"| RUN
+    RUN ==>|"all eight steps done"| DONE("{icon:tabler:player-play}<b>Finish</b> · screen 7<br/>Launch Memex now")
+    RUN -.-> STOPS
+
+%%include classes.mmd
+    class EXE input
+    class CHECK decision
+    class TIER,WHERE,READS ui
+    class UNPACK,PY,LINKS process
+    class OLL,MODELS model
+    class SETTINGS storage
+    class PAUSE,FAIL,CANCEL stop
+    class DONE process
+    style CHOOSE fill:#EF444414,stroke:#EF4444,stroke-dasharray:4 3
+    style RUN fill:#22C55E14,stroke:#22C55E,stroke-dasharray:4 3
+    style STOPS fill:#64748B14,stroke:#64748B,stroke-dasharray:4 3
