@@ -21,6 +21,7 @@ import platform  # noqa: E402
 import shutil  # noqa: E402
 from collections.abc import Mapping  # noqa: E402
 
+from installer.bundle import BUNDLED_PAYLOAD, BUNDLED_UV, bundled  # noqa: E402
 from installer.choices import default_dirs, read_record, read_settings_folders  # noqa: E402
 from installer.desktop import registered_location as _registered_location  # noqa: E402
 from installer.make_payload import DEFAULT_OUT as DEFAULT_PAYLOAD  # noqa: E402
@@ -54,6 +55,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 def find_payload(given: str | None) -> Path:
     if given:
         return Path(given)
+    inside = bundled(BUNDLED_PAYLOAD)
+    if inside is not None:
+        return inside
     if not DEFAULT_PAYLOAD.is_file():
         build_payload(DEFAULT_PAYLOAD)
     return DEFAULT_PAYLOAD
@@ -62,6 +66,9 @@ def find_payload(given: str | None) -> Path:
 def find_uv(given: str | None) -> Path | None:
     if given:
         return Path(given)
+    inside = bundled(BUNDLED_UV)
+    if inside is not None:
+        return inside
     found = shutil.which("uv")
     return Path(found) if found else None
 

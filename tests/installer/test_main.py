@@ -181,3 +181,31 @@ def test_uninstall_waits_for_memex_to_close(qtbot, tmp_path):
     w.show()
     w.run()
     assert calls == [] and "Close Memex" in w.visible_text()
+
+
+def _frozen(monkeypatch, meipass):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(meipass), raising=False)
+
+
+def test_find_uv_prefers_bundled(monkeypatch, tmp_path):
+    _frozen(monkeypatch, tmp_path)
+    (tmp_path / "uv.exe").write_bytes(b"uv")
+    monkeypatch.setattr(entry.shutil, "which", lambda name: str(tmp_path / "other" / "uv.exe"))
+    assert entry.find_uv(None) == tmp_path / "uv.exe"
+
+
+def test_find_uv_explicit_flag_still_wins(monkeypatch, tmp_path):
+    _frozen(monkeypatch, tmp_path)
+    (tmp_path / "uv.exe").write_bytes(b"uv")
+    assert entry.find_uv("C:/tools/uv.exe") == Path("C:/tools/uv.exe")
+
+
+def test_find_payload_uses_bundled_and_never_builds(monkeypatch, tmp_path):
+    _frozen(monkeypatch, tmp_path)
+    (tmp_path / "memex-src.zip").write_bytes(b"zip")
+
+    def boom(out):
+        raise AssertionError("must not build a payload when one is bundled")
+    monkeypatch.setattr(entry, "build_payload", boom)
+    assert entry.find_payload(None) == tmp_path / "memex-src.zip"
