@@ -398,3 +398,20 @@ def test_appearance_switch_keeps_the_other_sidebar_choices(theme_home):
     assert app.sidebar.radio(key="view").value == "Analytics"
     assert app.session_state["view"] == "Analytics"
     assert len(app.chat_input) == 0                  # still on the Analytics page
+
+
+def test_appearance_switch_never_mixes_modes(theme_home):
+    # Streamlit sends the theme before the switch's callback runs, so the run
+    # the switch starts must still draw the CSS in the old mode; only the
+    # rerun that follows is sent, and drawn, in the new one.
+    import ui.styles
+    os.environ["MEMEX_THEME"] = "light"
+    from ui.theme import set_streamlit_theme
+    set_streamlit_theme("light")
+    drawn = []
+    real = ui.styles.inject_css
+    with patch("ui.styles.inject_css", side_effect=lambda mode: (drawn.append(mode), real(mode))):
+        app = _open()
+        app.sidebar.radio(key="appearance").set_value("Dark").run()
+    assert not app.exception
+    assert drawn == ["light", "light", "dark"]

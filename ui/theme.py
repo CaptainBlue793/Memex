@@ -10,10 +10,11 @@
 #    • So options set in a callback or while the script runs reach the page
 #      only on the NEXT run.
 #  Hence two paths:
-#    • The switch: its callback sets the options and a flag, and the run it
-#      started reruns once AT ITS END (finish_theme), so the new theme is
-#      sent. At the end, because Streamlit forgets the state of any widget
-#      not drawn before a rerun: rerunning at the top would reset the
+#    • The switch: its callback saves the choice and sets a flag; that run
+#      draws the CSS in the mode it was sent, sets the options, and reruns
+#      once AT ITS END (finish_theme), so the new theme is sent. At the
+#      end, because Streamlit forgets the state of any widget not drawn
+#      before a rerun: rerunning at the top would reset the
 #      Chat/Analytics view and the search filters. Safe: the only input on
 #      that run was the switch, and a radio keeps its value.
 #    • A change made in Windows while Memex is open: set the options, no
@@ -85,8 +86,10 @@ def finish_theme() -> None:
 
 
 def _on_switch() -> None:
+    # Only save and flag. The options are set by prepare_theme on this run,
+    # which still draws the CSS in the mode Streamlit was sent; setting them
+    # here would make that run's CSS lead the widgets by a mode.
     save_preference(st.session_state["appearance"].lower())
-    set_streamlit_theme(resolved_mode())
     st.session_state["appearance_changed"] = True
 
 
