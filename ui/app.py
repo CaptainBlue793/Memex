@@ -22,7 +22,7 @@ from ui.model_setup import (
     saved_models_ready,
 )
 from ui.styles import inject_css
-from utils.appearance import resolved_mode
+from ui.theme import prepare_theme, render_appearance_switch
 from ui.analytics import render_analytics
 from ui.components import (
     BRAIN_IMG,
@@ -92,7 +92,7 @@ st.set_page_config(
     layout     = ui_cfg.get("layout",     "wide"),
     initial_sidebar_state = "expanded",
 )
-inject_css(resolved_mode())
+inject_css(prepare_theme())
 
 
 # ── Resource initialisation ─────────────────────────────────────────
@@ -329,6 +329,8 @@ def _render_sidebar(
             st.markdown("This can't be undone.")
             st.button("Delete", key="confirm_delete_chat", type="primary",
                       on_click=_delete_chat, args=(chats, chat_id))
+
+    render_appearance_switch()
 
     # Footer reflects the active answer backend so the "local" claim stays honest.
     provider = os.getenv("LLM_PROVIDER", "ollama").lower()

@@ -24,8 +24,10 @@ from utils.paths import data_path, load_env, save_env
 # Load .env before anything else
 load_env()
 
+from utils.appearance import resolved_mode
 from utils.logger import setup_logger, get_logger
 from utils.model_manager import OllamaManager, EmbeddingManager
+from utils.palette import streamlit_flags
 
 setup_logger()
 log = get_logger(__name__)
@@ -204,6 +206,8 @@ def launch_streamlit() -> subprocess.Popen:
         "--server.headless", "true",
         "--server.port", "8501",
         "--browser.gatherUsageStats", "false",
+        # Start in the right mode, so a dark-mode user never sees a light flash.
+        *streamlit_flags(resolved_mode()),
     ]
 
     log.info("Launching Streamlit on http://localhost:8501")
