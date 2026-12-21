@@ -1,29 +1,34 @@
-"""The installer's Qt theme pieces: the gradient title and the fonts."""
+"""The installer's Qt theme pieces: the flat page title, the mode, and the fonts."""
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PySide6")
 
-from installer.ui.tokens import TOKENS  # noqa: E402
-
 REPO = Path(__file__).resolve().parents[2]
 
 
-def test_gradient_title_paints(qtbot):
-    from PySide6.QtGui import QColor, QImage
-
-    from installer.ui.theme import GradientTitle
-    title = GradientTitle("Welcome to Memex")
+def test_page_title_is_flat(qtbot):
+    from installer.ui.theme import PageTitle
+    title = PageTitle("Welcome to Memex")
     qtbot.addWidget(title)
-    title.resize(title.sizeHint())
-    image = QImage(title.size(), QImage.Format.Format_ARGB32)
-    image.fill(QColor(TOKENS["bg"]))
-    title.render(image)
-    bg = QColor(TOKENS["bg"]).rgb()
-    seen = {image.pixel(x, y) for x in range(image.width()) for y in range(image.height())} - {bg}
-    assert len(seen) >= 2
+    assert title.text() == "Welcome to Memex"
     assert title.font().pixelSize() == 18 and title.font().bold()
+    assert title.objectName() == "title"
+
+
+@pytest.mark.parametrize("scheme, system, expected", [
+    ("Dark", "light", "dark"), ("Light", "dark", "light"), ("Unknown", "dark", "dark"),
+])
+def test_window_mode(qtbot, monkeypatch, scheme, system, expected):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+
+    from installer.ui import theme
+    hints = QGuiApplication.styleHints()
+    monkeypatch.setattr(type(hints), "colorScheme", lambda self: getattr(Qt.ColorScheme, scheme))
+    monkeypatch.setattr(theme, "system_mode", lambda: system)
+    assert theme.window_mode() == expected
 
 
 def test_fonts_load_or_fall_back(qtbot):

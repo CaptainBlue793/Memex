@@ -1,20 +1,27 @@
-"""The installer wears Memex's own colours."""
+"""The installer wears Memex's own colours, from utils/palette.py, in light or dark."""
 import re
 from pathlib import Path
 
-from installer.ui.tokens import TOKENS, stylesheet
+import pytest
+
+from installer.ui.tokens import stylesheet, tick_icon, tick_svg
+from utils.palette import MODES, palette
 
 REPO = Path(__file__).resolve().parents[2]
+COLOUR = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|rgba?\(|hsla?\(")
 
 
-def test_stylesheet_uses_only_tokens():
-    colours = set(re.findall(r"#[0-9a-fA-F]{6}\b", stylesheet()))
+@pytest.mark.parametrize("mode", MODES)
+def test_stylesheet_uses_only_the_palette(mode):
+    colours = {c.upper() for c in re.findall(r"#[0-9a-fA-F]{6}\b", stylesheet(mode))}
     assert colours, "the stylesheet should use the theme"
-    assert colours <= {v.lower() for v in TOKENS.values()} | set(TOKENS.values())
+    assert colours <= {v.upper() for v in palette(mode).values()}
+    assert "#title" in stylesheet(mode)
 
 
-def test_stylesheet_styles_the_named_widgets():
-    qss = stylesheet()
+@pytest.mark.parametrize("mode", MODES)
+def test_stylesheet_styles_the_named_widgets(mode):
+    qss = stylesheet(mode)
     for selector in ("#rail", '#step[state="on"]', '#step[state="done"]', "QPushButton#primary",
                      "QProgressBar::chunk", '#pill[status="ok"]', '#pill[status="warn"]',
                      '#pill[status="block"]', '#card[selected="true"]', "QLineEdit",
@@ -22,8 +29,15 @@ def test_stylesheet_styles_the_named_widgets():
         assert selector in qss, selector
 
 
-def test_ticked_boxes_show_a_check_mark():
-    qss = stylesheet(check_icon="C:/x/check.svg")
-    assert "image: url(C:/x/check.svg)" in qss
-    svg = (REPO / "installer" / "assets" / "check.svg").read_text(encoding="utf-8")
-    assert TOKENS["on-accent"] in svg
+@pytest.mark.parametrize("mode", MODES)
+def test_tick_matches_the_accent_text(mode):
+    assert palette(mode)["on-accent"] in tick_svg(mode)
+    assert tick_icon(mode).read_text(encoding="utf-8") == tick_svg(mode)
+    qss = stylesheet(mode, check_icon="C:/x/t.svg")
+    assert "image: url(C:/x/t.svg)" in qss
+
+
+def test_installer_modules_have_no_colour_literals():
+    for path in sorted((REPO / "installer" / "ui").glob("*.py")):
+        assert not COLOUR.findall(path.read_text(encoding="utf-8")), path.name
+    assert not (REPO / "installer" / "assets" / "check.svg").exists()
