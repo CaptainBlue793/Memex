@@ -237,3 +237,17 @@ def test_a_resumed_download_does_not_count_as_speed(qtbot, make_page, choices):
     line = page.subtitle_label.text()
     speed = int(line.split(" MB/s")[0].rsplit(" ", 1)[-1])
     assert 5 <= speed <= 15, line
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="Windows only")
+def test_launch_uses_startfile_on_windows(monkeypatch):
+    import os
+    import subprocess
+
+    from installer.ui import progress
+    opened = []
+    monkeypatch.setattr(os, "startfile", opened.append)
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("no cmd /c"))
+    launcher = Path("C:/x (y) & z/launch.cmd")
+    progress._launch_detached(launcher)
+    assert opened == [str(launcher)]
