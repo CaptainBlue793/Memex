@@ -388,3 +388,13 @@ def test_launch_passes_theme_flags():
     at = cmd.index("--theme.base")
     assert cmd[at:at + 2] == ["--theme.base", "dark"]
     assert "--theme.backgroundColor" in cmd
+
+
+def test_appearance_switch_keeps_the_other_sidebar_choices(theme_home):
+    app = _open()
+    app.sidebar.radio(key="view").set_value("Analytics").run()
+    app.sidebar.radio(key="appearance").set_value("Dark").run()
+    assert not app.exception
+    assert app.sidebar.radio(key="view").value == "Analytics"
+    assert app.session_state["view"] == "Analytics"
+    assert len(app.chat_input) == 0                  # still on the Analytics page

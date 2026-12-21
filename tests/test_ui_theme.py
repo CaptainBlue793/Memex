@@ -25,7 +25,7 @@ def restore_theme_options():
     ("light", "light", ("light", False)),
     ("dark", "dark", ("dark", False)),
     # Windows changed while Memex was open: set the options for the next run,
-    # but this run keeps the CSS Streamlit was actually sent, and nothing reruns.
+    # but this run keeps the CSS Streamlit was actually sent.
     ("light", "dark", ("light", True)),
     ("dark", "light", ("dark", True)),
 ])
@@ -46,9 +46,26 @@ def test_set_streamlit_theme_sets_every_option(restore_theme_options):
     assert theme.sent_mode() == "dark"
 
 
-def test_prepare_theme_sets_options_without_rerunning(monkeypatch, restore_theme_options):
+def test_prepare_theme_never_reruns(monkeypatch, restore_theme_options):
+    # A rerun here, before the page's widgets are drawn, would make Streamlit
+    # forget their state; and on a Windows change it would drop the input.
     theme.set_streamlit_theme("light")
     monkeypatch.setattr(theme, "resolved_mode", lambda: "dark")
-    monkeypatch.setattr(st, "rerun", lambda: pytest.fail("must not rerun: input would be lost"))
+    monkeypatch.setattr(st, "rerun", lambda: pytest.fail("prepare_theme must not rerun"))
     assert theme.prepare_theme() == "light"          # CSS matches what was sent this run
     assert theme.sent_mode() == "dark"               # the next run is sent dark
+
+
+class _Rerun(Exception):
+    pass
+
+
+def test_finish_theme_reruns_only_after_the_switch(monkeypatch):
+    def rerun():
+        raise _Rerun()
+    monkeypatch.setattr(st, "rerun", rerun)
+    monkeypatch.setattr(theme, "_take_switch_flag", lambda: False)
+    theme.finish_theme()                             # nothing happens
+    monkeypatch.setattr(theme, "_take_switch_flag", lambda: True)
+    with pytest.raises(_Rerun):
+        theme.finish_theme()

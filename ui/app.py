@@ -22,7 +22,7 @@ from ui.model_setup import (
     saved_models_ready,
 )
 from ui.styles import inject_css
-from ui.theme import prepare_theme, render_appearance_switch
+from ui.theme import finish_theme, prepare_theme, render_appearance_switch
 from ui.analytics import render_analytics
 from ui.components import (
     BRAIN_IMG,
@@ -572,3 +572,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    finish_theme()   # after every widget is drawn (ui/theme.py)

@@ -4,14 +4,22 @@
 #  Keeps Streamlit's own widgets in the same mode as Memex's CSS,
 #  and draws the sidebar's System · Light · Dark switch.
 #
-#  How Streamlit 1.36 behaves (measured, see the Nordic theme plan's ledger):
-#    • It re-sends its theme options to the page with every script run.
-#    • Options set in a widget's on_change callback are in the run that the
-#      click starts — so the switch applies at once, with no rerun.
-#    • Options set while the script runs are only sent on the NEXT run.
-#  So a change made in Windows while Memex is open is set here and shows at
-#  the next interaction. Nothing ever calls st.rerun(): a rerun would drop
-#  whatever the person had just typed or clicked.
+#  How Streamlit 1.36 behaves (its app_session.py / script_runner.py):
+#    • It sends its theme options with every script run, in the new-session
+#      message built at SCRIPT_STARTED — BEFORE widget callbacks run.
+#    • So options set in a callback or while the script runs reach the page
+#      only on the NEXT run.
+#  Hence two paths:
+#    • The switch: its callback sets the options and a flag, and the run it
+#      started reruns once AT ITS END (finish_theme), so the new theme is
+#      sent. At the end, because Streamlit forgets the state of any widget
+#      not drawn before a rerun: rerunning at the top would reset the
+#      Chat/Analytics view and the search filters. Safe: the only input on
+#      that run was the switch, and a radio keeps its value.
+#    • A change made in Windows while Memex is open: set the options, no
+#      rerun (that run may carry a question or a click a rerun would drop),
+#      and it shows at the next interaction. Until then the CSS stays in the
+#      mode Streamlit was sent, so the two never disagree.
 # ─────────────────────────────────────────
 
 from __future__ import annotations
@@ -53,17 +61,33 @@ def set_streamlit_theme(mode: str) -> None:
         st._config.set_option(f"theme.{name}", value)
 
 
+def _take_switch_flag() -> bool:
+    """Whether the switch was used on this run (and forget it)."""
+    return bool(st.session_state.pop("appearance_changed", False))
+
+
 def prepare_theme() -> str:
-    """Bring Streamlit's options in line with the wanted mode; return the mode for the CSS."""
-    css_mode, set_options = plan_theme(sent_mode(), resolved_mode())
+    """
+    Start of a run: bring Streamlit's options in line with the wanted mode and
+    return the mode for the CSS. Never reruns (see the header).
+    """
+    wanted = resolved_mode()
+    css_mode, set_options = plan_theme(sent_mode(), wanted)
     if set_options:
-        set_streamlit_theme(resolved_mode())
+        set_streamlit_theme(wanted)
     return css_mode
+
+
+def finish_theme() -> None:
+    """End of a run: if the switch was used, rerun once so the new theme is sent."""
+    if _take_switch_flag():
+        st.rerun()
 
 
 def _on_switch() -> None:
     save_preference(st.session_state["appearance"].lower())
-    set_streamlit_theme(resolved_mode())     # in a callback: applies to this run
+    set_streamlit_theme(resolved_mode())
+    st.session_state["appearance_changed"] = True
 
 
 def render_appearance_switch() -> None:
