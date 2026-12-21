@@ -17,6 +17,7 @@
 # ─────────────────────────────────────────
 
 import os
+import re
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +57,40 @@ def load_env() -> None:
     """Load env_file() into os.environ. Variables already set keep their value."""
     from dotenv import load_dotenv
     load_dotenv(env_file())
+
+
+_ENV_KEY = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
+
+
+def update_env_text(existing: str, values: dict[str, str]) -> str:
+    """Set KEY=value for each of `values`; every other line, comments included, is kept."""
+    out: list[str] = []
+    written: set[str] = set()
+    for line in existing.splitlines():
+        m = _ENV_KEY.match(line)
+        key = m.group(1) if m else None
+        if key in values:
+            if key not in written:          # replace the first, drop repeats
+                out.append(f"{key}={values[key]}")
+                written.add(key)
+            continue
+        out.append(line)
+    out.extend(f"{k}={v}" for k, v in values.items() if k not in written)
+    return "\n".join(out) + "\n"
+
+
+def save_env(values: dict[str, str]) -> None:
+    """
+    Write `values` into env_file(), keeping every other line, and into os.environ.
+
+    The one writer for Memex's .env: the model choices and the light/dark
+    preference both go through it. Creates the data folder on first use.
+    """
+    path = env_file()
+    existing = path.read_text(encoding="utf-8") if path.exists() else ""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(update_env_text(existing, values), encoding="utf-8")
+    os.environ.update(values)
 
 
 def settings_file() -> Path | None:

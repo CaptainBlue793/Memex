@@ -19,7 +19,7 @@ import time
 import os
 from pathlib import Path
 
-from utils.paths import data_path, env_file, load_env
+from utils.paths import data_path, load_env, save_env
 
 # Load .env before anything else
 load_env()
@@ -165,27 +165,7 @@ def install_models_interactive():
 
     # Save to .env (never touch config.yaml — yaml.dump strips all comments)
     print("\n💾 Saving configuration...")
-    os.environ["OLLAMA_MODEL"] = llm_model
-    os.environ["EMBED_MODEL"] = embed_model
-
-    env_path = env_file()
-    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-    updated: dict[str, bool] = {}
-    new_lines = []
-    for line in lines:
-        if line.startswith("OLLAMA_MODEL="):
-            new_lines.append(f"OLLAMA_MODEL={llm_model}")
-            updated["OLLAMA_MODEL"] = True
-        elif line.startswith("EMBED_MODEL="):
-            new_lines.append(f"EMBED_MODEL={embed_model}")
-            updated["EMBED_MODEL"] = True
-        else:
-            new_lines.append(line)
-    if "OLLAMA_MODEL" not in updated:
-        new_lines.append(f"OLLAMA_MODEL={llm_model}")
-    if "EMBED_MODEL" not in updated:
-        new_lines.append(f"EMBED_MODEL={embed_model}")
-    env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    save_env({"OLLAMA_MODEL": llm_model, "EMBED_MODEL": embed_model})
 
     print("✅ Configuration saved!")
     return True

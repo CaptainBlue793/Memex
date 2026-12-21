@@ -75,3 +75,28 @@ def test_data_dirs_are_created_under_home(monkeypatch, tmp_path):
     monkeypatch.setenv("MEMEX_HOME", str(tmp_path))
     main.check_data_dirs()
     assert (tmp_path / "chroma").is_dir() and (tmp_path / "chunks").is_dir()
+
+
+def test_save_env_keeps_other_lines(monkeypatch, tmp_path):
+    monkeypatch.setenv("MEMEX_HOME", str(tmp_path))
+    monkeypatch.setenv("OLLAMA_MODEL", "a")        # restored afterwards by monkeypatch
+    monkeypatch.setenv("MEMEX_THEME", "system")
+    (tmp_path / ".env").write_text("# note\nOLLAMA_MODEL=a\nX=1\n", encoding="utf-8")
+    paths.save_env({"OLLAMA_MODEL": "b", "MEMEX_THEME": "dark"})
+    assert (tmp_path / ".env").read_text(encoding="utf-8") == \
+        "# note\nOLLAMA_MODEL=b\nX=1\nMEMEX_THEME=dark\n"
+    import os
+    assert os.environ["MEMEX_THEME"] == "dark" and os.environ["OLLAMA_MODEL"] == "b"
+
+
+def test_save_env_creates_the_file_and_folder(monkeypatch, tmp_path):
+    home = tmp_path / "missing" / "data"           # neither folder exists yet
+    monkeypatch.setenv("MEMEX_HOME", str(home))
+    monkeypatch.setenv("MEMEX_THEME", "system")
+    paths.save_env({"MEMEX_THEME": "light"})
+    assert (home / ".env").read_text(encoding="utf-8") == "MEMEX_THEME=light\n"
+
+
+def test_update_env_text_replaces_the_first_and_drops_repeats():
+    old = "A=1\n# keep\nexport A=2\nB=3\n"
+    assert paths.update_env_text(old, {"A": "9"}) == "A=9\n# keep\nB=3\n"
