@@ -7,8 +7,13 @@
 **Ask questions about your own files in plain English, and get answers that cite their sources. Everything runs on your own computer.**
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 681 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 856 tests passing
 </sub>
+
+<p>
+  <a href="https://github.com/CaptainBlue793/Memex/releases/latest/download/MemexSetup.exe"><b>⬇ Download Memex for Windows</b></a>
+  &nbsp;·&nbsp; NVIDIA GPU with 8 GB+ &nbsp;·&nbsp; <a href="#install-on-windows">install guide</a>
+</p>
 
 </div>
 
@@ -89,6 +94,9 @@ about 0.2 seconds each to read. A typical answer is complete in **4 to 7 seconds
 - **[uv](https://docs.astral.sh/uv/)**, which installs Python 3.12 and every package from the
   lockfile. Nothing else (no conda, no manual PyTorch install) is needed.
 
+On Windows, the setup program below brings uv and installs Ollama for you, so only the first
+three lines apply.
+
 Check a computer before installing anything else. The check needs only Python, so it runs
 before any package (or the multi-gigabyte PyTorch build) is downloaded:
 
@@ -100,7 +108,55 @@ Once Memex is installed, `uv run python main.py --doctor` runs the same check. E
 answer model the GPU can run: `qwen3:14b` with 16 GB or more, `qwen3:8b` with 12 GB, `qwen3:4b`
 with 8 GB.
 
-### Installation
+### Install on Windows
+
+1. Download **[MemexSetup.exe](https://github.com/CaptainBlue793/Memex/releases/latest/download/MemexSetup.exe)**
+   (about 60 MB) from the [latest release](https://github.com/CaptainBlue793/Memex/releases/latest).
+   `SHA256SUMS.txt` next to it lets you check the download.
+2. Run it. The setup program isn't code-signed yet, so Windows SmartScreen says *"Windows
+   protected your PC"*. Click **More info**, then **Run anyway**. Setup never asks for admin
+   rights: it installs for your account only.
+3. Follow the screens:
+   - **System check**: your GPU, driver, RAM, disk space, Windows version and Ollama.
+     Anything that blocks the install says how to fix it, with *Check again*.
+   - **Setup**: the recommended answer model for your GPU. You can pick a smaller, faster one.
+   - **Location**: where the app goes (`%LOCALAPPDATA%\Programs\Memex`) and where your index and
+     settings go (`%LOCALAPPDATA%\Memex\data`). They're kept apart, so updating or reinstalling
+     never touches your index.
+   - **Folders**: what Memex reads. *Documents* and *Desktop* are ticked; add any other folder.
+4. Setup downloads about 14 GB in total: Python and its libraries, Ollama if it's missing, and the
+   three models. Each part has its own progress bar. You can pause, and a failed download
+   resumes with **Retry**.
+5. On the last screen, choose the Start-menu and desktop shortcuts and **Launch Memex now**.
+   Memex opens in your browser and starts reading the folders you chose.
+
+<p align="center">
+  <img src="images/diagrams/06-install.svg" alt="Installing on Windows: after the system check passes you choose the answer model, the app and data folders and the folders to read; setup then unpacks Memex, installs Python and its libraries, Ollama if missing, the three models, the settings and the shortcuts. Pause and Retry resume from the step that stopped; Cancel removes the app folder of a new install only; the data folder is never removed">
+</p>
+
+**Updating:** run a newer `MemexSetup.exe`. It finds the existing install, keeps your folders,
+index and settings, and only downloads what changed.
+
+**Uninstalling:** *Settings → Apps → Installed apps → Memex → Uninstall*. It removes the app
+and its shortcuts, and asks whether to keep your index and settings (kept by default). Ollama
+and its models stay, since other apps may use them; uninstall Ollama separately if you like.
+
+**If setup stops you:**
+
+| Message | What to do |
+|---|---|
+| No NVIDIA GPU | Memex needs an NVIDIA card with 8 GB or more; other GPUs aren't supported yet. |
+| GPU memory under 8 GB | The smallest answer model needs 8 GB of GPU memory. |
+| Driver too old | Update the driver from [nvidia.com/drivers](https://www.nvidia.com/drivers) (570 or newer), then *Check again*. No CUDA Toolkit is needed. |
+| Not enough space (*Location* screen) | Free up space, or pick folders on another drive. |
+
+A missing Ollama or less than 16 GB of RAM only shows a warning: setup installs Ollama for you,
+and Memex runs with less RAM, just more slowly.
+
+Once Memex is installed, the same check runs from its folder with
+`.venv\Scripts\python main.py --doctor`.
+
+### Install from source (Linux, or to work on Memex)
 
 ```bash
 # 1. Install Python 3.12 and the packages (into .venv, from uv.lock)
@@ -123,8 +179,9 @@ On Windows, `memex.bat` does step 4 with a double-click.
 
 ### First run
 
-Open <http://localhost:8501> in your browser. Memex asks you to choose a language model and an
-embedding model, then shows a **Launch Index** button. When you click it, the chat opens and
+Open <http://localhost:8501> in your browser (the Windows setup opens it for you). Memex asks you
+to choose a language model and an embedding model (the Windows setup has already chosen them, so
+this page is skipped), then shows a **Launch Index** button. When you click it, the chat opens and
 Memex starts reading your files in the background. The sidebar shows its progress, and a notice
 explains that answers only cover the files read so far.
 
@@ -510,10 +567,11 @@ Three conclusions follow from these results:
 ## Tests
 
 ```bash
-uv run pytest tests/ -q
+uv run --group installer --group release pytest tests/ -q
 ```
 
-The 681 tests take about three minutes. They never touch your real index: the vector store, the
+The 856 tests take about three minutes (without the two groups, the setup wizard's tests are
+skipped). They never touch your real index: the vector store, the
 manifest and the evaluation all run in temporary folders, and the watcher's event handling is
 tested with simulated file events. The embedding tests load the real embedding model, so the
 first run needs it in the Hugging Face cache, or a network connection to download it.

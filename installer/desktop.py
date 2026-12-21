@@ -22,6 +22,8 @@ UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Memex"
 ICON_ICO = Path("installer-assets") / "memex.ico"
 ICON_PNG = Path("installer-assets") / "memex.png"
 INSTALLER_MAIN = Path(__file__).resolve().parent / "__main__.py"
+UNINSTALLER = "uninstall.exe"              # the frozen setup, copied into the app folder
+SELF_DELETE_ENV = "MEMEX_SELF_DELETE"
 
 # What Memex keeps in its data folder (config.yaml storage paths plus the settings files).
 DATA_NAMES = (".env", "settings.yaml", "chroma", "chunks", "manifest.db", "chats.db",
@@ -79,9 +81,51 @@ def _gui_python() -> str:
 def uninstall_command(app_dir: Path) -> list[str]:
     """How the "Installed apps" entry starts the uninstaller."""
     if getattr(sys, "frozen", False):
-        return [sys.executable, "--uninstall", "--app-dir", str(app_dir)]
+        return [str(Path(app_dir) / UNINSTALLER), "--uninstall", "--app-dir", str(app_dir)]
     # From source: run the package's __main__.py by path, so no working folder is needed.
     return [_gui_python(), str(INSTALLER_MAIN), "--uninstall", "--app-dir", str(app_dir)]
+
+
+def copy_uninstaller(app_dir: Path, exe: Path) -> Path:
+    """Put a copy of the frozen setup in the app folder, for the Installed-apps entry."""
+    target = Path(app_dir) / UNINSTALLER
+    if not (target.exists() and target.resolve() == Path(exe).resolve()):
+        shutil.copy2(exe, target)
+    return target
+
+
+def relaunch_outside(app_dir: Path, exe: Path, args: list[str], *, temp_dir: Path,
+                     popen=None) -> bool:
+    """An uninstaller inside the folder it deletes can't delete itself: start a copy from
+    temp_dir instead. True if a copy was started (the caller should then exit)."""
+    try:
+        Path(exe).resolve().relative_to(Path(app_dir).resolve())
+    except ValueError:
+        return False
+    copy = Path(temp_dir) / f"memex-uninstall-{os.getpid()}.exe"
+    shutil.copy2(exe, copy)
+    (popen or subprocess.Popen)([str(copy), *args, "--cleanup-self"], close_fds=True)
+    return True
+
+
+_PS_SELF_DELETE = r"""
+$p = $env:MEMEX_SELF_DELETE
+for ($i = 0; $i -lt 60; $i++) {
+  if (-not (Test-Path -LiteralPath $p)) { break }
+  try { Remove-Item -LiteralPath $p -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 }
+}
+"""
+
+
+def self_delete(exe: Path, *, popen=None) -> None:
+    """Delete `exe` once it is no longer running (retries for ~30 s), without a window.
+    The path travels in an environment variable, never inside the script."""
+    env = {**os.environ, SELF_DELETE_ENV: str(exe)}
+    (popen or subprocess.Popen)(
+        ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+         "-Command", _PS_SELF_DELETE],
+        env=env, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 # ── shortcuts ────────────────────────────────────────────────────

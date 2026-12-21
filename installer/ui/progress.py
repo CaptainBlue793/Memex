@@ -1,6 +1,7 @@
 """Screens 6 and 7: the install itself (bars, pause, retry, cancel) and the finish screen."""
 from __future__ import annotations
 
+import os
 import subprocess
 import threading
 import time
@@ -331,8 +332,9 @@ class InstallPage(Page):
 
 def _launch_detached(launcher: Path) -> None:
     if launcher.suffix == ".cmd":
-        subprocess.Popen(["cmd", "/c", str(launcher)], cwd=str(launcher.parent),
-                         creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+        # startfile, not "cmd /c": cmd re-parses the path and breaks on ( ) & ^ @.
+        # launch.cmd cds to its own folder (%~dp0), so no working folder is needed.
+        os.startfile(str(launcher))
     else:
         subprocess.Popen([str(launcher)], cwd=str(launcher.parent), start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

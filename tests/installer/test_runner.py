@@ -276,3 +276,20 @@ def test_cancel_during_an_update_unpacks_every_file(make_ctx, tmp_path):
     ctx.cancel.set()
     steps.STEPS["unpack"](ctx)
     assert (app / "ui" / "app.py").exists() and (app / "config.yaml").exists()
+
+
+def test_shortcuts_step_copies_the_uninstaller_when_frozen(make_ctx, monkeypatch, tmp_path):
+    exe = tmp_path / "MemexSetup.exe"
+    exe.write_bytes(b"setup")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    ctx = make_ctx()
+    assert runner.run_install(ctx).status == "done"
+    assert (ctx.choices.app_dir / "uninstall.exe").read_bytes() == b"setup"
+
+
+def test_shortcuts_step_copies_nothing_from_source(make_ctx, monkeypatch):
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    ctx = make_ctx()
+    assert runner.run_install(ctx).status == "done"
+    assert not (ctx.choices.app_dir / "uninstall.exe").exists()

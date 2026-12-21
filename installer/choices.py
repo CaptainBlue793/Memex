@@ -9,7 +9,7 @@ import json
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from utils.system_check import EMBED_MODEL, RERANKER_MODEL, Tier
@@ -236,8 +236,9 @@ def read_record(app_dir: Path) -> InstallRecord | None:
     """The record of an earlier install, or None if missing or unreadable."""
     try:
         data = json.loads((Path(app_dir) / RECORD_FILE).read_text(encoding="utf-8"))
-        record = InstallRecord(**data)
-    except (OSError, ValueError, TypeError):
+        known = {f.name for f in fields(InstallRecord)}     # a newer version may add keys
+        record = InstallRecord(**{k: v for k, v in data.items() if k in known})
+    except (OSError, ValueError, TypeError, AttributeError):   # AttributeError: not a JSON object
         return None
     if not isinstance(record.files, list) or not isinstance(record.data_dir, str):
         return None

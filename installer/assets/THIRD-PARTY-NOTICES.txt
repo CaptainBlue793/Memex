@@ -1,0 +1,36 @@
+Memex Setup — third-party software
+==================================
+
+MemexSetup.exe bundles the following software. Each keeps its own licence.
+
+Qt for Python (PySide6-Essentials 6.12.1) and the Qt libraries
+  Licence: GNU Lesser General Public License v3 (LGPLv3)
+  https://www.qt.io/licensing/  ·  source: https://code.qt.io/
+  The Qt libraries are loaded dynamically. Memex Setup is built from public source
+  (https://github.com/CaptainBlue793/Memex, installer/build.py), so you can rebuild it
+  against a modified Qt.
+
+Python 3.12 runtime
+  Licence: Python Software Foundation License
+  https://docs.python.org/3/license.html
+
+PyInstaller bootloader
+  Licence: GPL v2 with the PyInstaller bootloader exception, which allows it to be
+  distributed with programs under any licence.
+  https://pyinstaller.org/en/stable/license.html
+
+uv 0.9.30 (Astral)
+  Licence: MIT OR Apache-2.0
+  https://github.com/astral-sh/uv
+
+Inter (font, by Rasmus Andersson)
+  Licence: SIL Open Font License 1.1 — full text in Inter-LICENSE.txt
+  https://rsms.me/inter/
+
+Fira Code (font, by Nikita Prokopov)
+  Licence: SIL Open Font License 1.1 — full text in FiraCode-LICENSE.txt
+  https://github.com/tonsky/FiraCode
+
+Memex Setup downloads, but does not contain, Ollama, the Python libraries Memex uses
+(installed by uv from PyPI and the PyTorch index), and the models (from Ollama's registry
+and Hugging Face). Each is covered by its own licence.

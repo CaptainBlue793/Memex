@@ -444,7 +444,7 @@ class FoldersPage(Page):
         self.body.addLayout(add)
 
     def _add_box(self, label: str, path: Path, ticked: bool) -> None:
-        box = QCheckBox(label if label == path.name else f"{label}  ({path})")
+        box = QCheckBox(label if label in (path.name, str(path)) else f"{label}  ({path})")
         box.setToolTip(str(path))
         box.setChecked(ticked)
         box.toggled.connect(self._toggled)

@@ -98,3 +98,13 @@ def test_watched_folders_are_read_back_from_settings():
     assert ch.read_settings_folders("watch:\n  directories:\n    - ~/Documents\n    - 'D:/x'\n") == [
         "~/Documents", "D:/x"]
     assert ch.read_settings_folders("other: 1\n") is None
+
+
+def test_read_record_ignores_unknown_keys(tmp_path):
+    import json
+    (tmp_path / ch.RECORD_FILE).write_text(json.dumps({
+        "version": "0.2.0", "data_dir": "D", "tier": "low", "files": ["main.py"],
+        "installed_at": "then", "shortcuts": [], "future_field": 1}), encoding="utf-8")
+    record = ch.read_record(tmp_path)
+    assert record is not None
+    assert (record.version, record.tier, record.files) == ("0.2.0", "low", ["main.py"])

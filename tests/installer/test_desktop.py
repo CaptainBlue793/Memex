@@ -182,3 +182,92 @@ def test_memex_running_checks_its_port():
     finally:
         server.close()
     assert not desktop.memex_running(port=9)
+
+
+# ── the frozen uninstaller (Part 3) ──────────────────────────────
+
+def test_uninstall_command_when_frozen_points_into_app_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    app = tmp_path / "app"
+    assert desktop.uninstall_command(app) == [str(app / "uninstall.exe"), "--uninstall",
+                                              "--app-dir", str(app)]
+
+
+def test_copy_uninstaller_replaces_older_copy(tmp_path):
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / desktop.UNINSTALLER).write_bytes(b"old")
+    exe = tmp_path / "MemexSetup.exe"
+    exe.write_bytes(b"new")
+    assert desktop.copy_uninstaller(app, exe) == app / "uninstall.exe"
+    assert (app / "uninstall.exe").read_bytes() == b"new"
+
+
+def test_copy_uninstaller_from_itself_is_a_no_op(tmp_path):
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / desktop.UNINSTALLER).write_bytes(b"same")
+    assert desktop.copy_uninstaller(app, app / "uninstall.exe") == app / "uninstall.exe"
+    assert (app / "uninstall.exe").read_bytes() == b"same"
+
+
+class FakePopen:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, argv, **kwargs):
+        self.calls.append((argv, kwargs))
+
+
+def test_relaunch_outside_copies_and_starts_from_temp(tmp_path):
+    app = tmp_path / "app"
+    app.mkdir()
+    exe = app / "uninstall.exe"
+    exe.write_bytes(b"exe")
+    temp = tmp_path / "Ana María temp"
+    temp.mkdir()
+    popen = FakePopen()
+    args = ["--uninstall", "--app-dir", str(app)]
+    assert desktop.relaunch_outside(app, exe, args, temp_dir=temp, popen=popen) is True
+    ((argv, _),) = popen.calls
+    copy = Path(argv[0])
+    assert copy.parent == temp and copy.name.startswith("memex-uninstall-") and copy.suffix == ".exe"
+    assert copy.read_bytes() == b"exe"
+    assert argv[1:] == args + ["--cleanup-self"]
+
+
+def test_relaunch_outside_does_nothing_when_already_outside(tmp_path):
+    app = tmp_path / "app"
+    app.mkdir()
+    exe = tmp_path / "Downloads" / "MemexSetup.exe"
+    popen = FakePopen()
+    assert desktop.relaunch_outside(app, exe, [], temp_dir=tmp_path, popen=popen) is False
+    assert popen.calls == []
+
+
+def test_self_delete_passes_the_path_outside_the_command(tmp_path):
+    exe = Path("C:/Users/Ana María/AppData/Local/Temp/memex-uninstall-1.exe")
+    popen = FakePopen()
+    desktop.self_delete(exe, popen=popen)
+    ((argv, kwargs),) = popen.calls
+    assert not any("Ana" in part for part in argv)
+    assert kwargs["env"][desktop.SELF_DELETE_ENV] == str(exe)
+
+
+@windows_only
+def test_self_delete_waits_for_the_file_to_unlock_then_deletes_it(tmp_path):
+    import time
+    exe = tmp_path / "Ana María" / "memex-uninstall-1.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"exe")
+    handle = open(exe, "rb")              # Python's open() on Windows blocks deletion
+    try:
+        desktop.self_delete(exe)
+        time.sleep(2)
+        assert exe.exists()
+    finally:
+        handle.close()
+    deadline = time.monotonic() + 20
+    while exe.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not exe.exists()
