@@ -209,3 +209,28 @@ def test_find_payload_uses_bundled_and_never_builds(monkeypatch, tmp_path):
         raise AssertionError("must not build a payload when one is bundled")
     monkeypatch.setattr(entry, "build_payload", boom)
     assert entry.find_payload(None) == tmp_path / "memex-src.zip"
+
+
+def test_frozen_uninstall_inside_app_dir_relaunches_from_a_copy(fakes, tmp_path, monkeypatch, qapp):
+    app = tmp_path / "app"
+    _frozen(monkeypatch, tmp_path / "meipass")
+    monkeypatch.setattr(sys, "executable", str(app / "uninstall.exe"))
+    seen = []
+    monkeypatch.setattr(entry, "relaunch_outside",
+                        lambda app_dir, exe, args, **kw: seen.append((app_dir, exe, args)) or True)
+    assert entry.main(["--uninstall", "--app-dir", str(app)]) == 0
+    assert fakes == []                                   # no window from the copy inside the folder
+    assert seen == [(app, app / "uninstall.exe", ["--uninstall", "--app-dir", str(app)])]
+
+
+def test_cleanup_copy_opens_the_window_then_deletes_itself(fakes, tmp_path, monkeypatch, qapp):
+    app = tmp_path / "app"
+    _frozen(monkeypatch, tmp_path / "meipass")
+    copy = tmp_path / "temp" / "memex-uninstall-7.exe"
+    monkeypatch.setattr(sys, "executable", str(copy))
+    monkeypatch.setattr(entry, "relaunch_outside", lambda *a, **kw: pytest.fail("must not relaunch"))
+    deleted = []
+    monkeypatch.setattr(entry, "self_delete", deleted.append)
+    assert entry.main(["--uninstall", "--app-dir", str(app), "--cleanup-self"]) == 0
+    assert [kind for kind, _, _ in fakes] == ["FakeUninstall"]
+    assert deleted == [copy]

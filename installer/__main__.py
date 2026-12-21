@@ -19,11 +19,14 @@ import argparse  # noqa: E402
 import os  # noqa: E402
 import platform  # noqa: E402
 import shutil  # noqa: E402
+import tempfile  # noqa: E402
 from collections.abc import Mapping  # noqa: E402
 
 from installer.bundle import BUNDLED_PAYLOAD, BUNDLED_UV, bundled  # noqa: E402
 from installer.choices import default_dirs, read_record, read_settings_folders  # noqa: E402
+from installer.bundle import is_frozen  # noqa: E402
 from installer.desktop import registered_location as _registered_location  # noqa: E402
+from installer.desktop import relaunch_outside, self_delete  # noqa: E402
 from installer.make_payload import DEFAULT_OUT as DEFAULT_PAYLOAD  # noqa: E402
 from installer.make_payload import build_payload  # noqa: E402
 from installer.wizard import WizardState  # noqa: E402
@@ -46,6 +49,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--uv", help="path to uv (default: the one on PATH)")
     parser.add_argument("--uninstall", action="store_true", help="remove an installed Memex")
     parser.add_argument("--app-dir", help="the Memex app folder to remove (with --uninstall)")
+    parser.add_argument("--cleanup-self", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.uninstall and not args.app_dir:
         parser.error("--uninstall needs --app-dir")
@@ -109,6 +113,13 @@ def _run_app(window) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    frozen_uninstall = args.uninstall and is_frozen() and platform.system() == "Windows"
+    if frozen_uninstall and not args.cleanup_self:
+        # Running from <app>/uninstall.exe: hand over to a copy outside the folder it deletes.
+        if relaunch_outside(Path(args.app_dir), Path(sys.executable),
+                            ["--uninstall", "--app-dir", args.app_dir],
+                            temp_dir=Path(tempfile.gettempdir())):
+            return 0
     global SetupWindow, UninstallWindow
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv[:1])
@@ -120,7 +131,10 @@ def main(argv: list[str] | None = None) -> int:
     system = platform.system()
 
     if args.uninstall:
-        return _run_app(UninstallWindow(Path(args.app_dir), system))
+        code = _run_app(UninstallWindow(Path(args.app_dir), system))
+        if frozen_uninstall and args.cleanup_self:
+            self_delete(Path(sys.executable))
+        return code
 
     uv = find_uv(args.uv)
     if uv is None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 import threading
 import zipfile
 from collections.abc import Callable
@@ -11,6 +12,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from installer import __version__
+from installer.bundle import is_frozen
 from installer.choices import (INSTALLING_MARKER, RECORD_FILE, InstallRecord, model_env,
                                read_record, update_env, update_settings, write_record)
 from installer.ollama_setup import ollama_host
@@ -205,6 +207,9 @@ def shortcuts(ctx: Context) -> None:
     app = Path(ctx.choices.app_dir)
     if ASSETS.is_dir():
         shutil.copytree(ASSETS, app / "installer-assets", dirs_exist_ok=True)
+    if is_frozen():           # before registering: the Installed-apps entry points at the copy
+        from installer import desktop
+        desktop.copy_uninstaller(app, Path(sys.executable))
     made = _make_shortcuts(ctx) or []
     write_record(app, InstallRecord(
         version=__version__, data_dir=str(ctx.choices.data_dir), tier=ctx.choices.tier.key,
