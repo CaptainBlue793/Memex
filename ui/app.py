@@ -22,6 +22,7 @@ from ui.model_setup import (
     saved_models_ready,
 )
 from ui.styles import inject_css
+from utils.appearance import resolved_mode
 from ui.analytics import render_analytics
 from ui.components import (
     BRAIN_IMG,
@@ -91,7 +92,7 @@ st.set_page_config(
     layout     = ui_cfg.get("layout",     "wide"),
     initial_sidebar_state = "expanded",
 )
-inject_css()
+inject_css(resolved_mode())
 
 
 # ── Resource initialisation ─────────────────────────────────────────

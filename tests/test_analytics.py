@@ -10,8 +10,9 @@ import json
 import pandas as pd
 import pytest
 
-from ui import analytics
-from ui.styles import MEMEX_CSS, css_token
+from ui import analytics, styles
+from ui.styles import css_token
+from utils.palette import palette
 
 
 def _query(intent="content", latency=2.0, first=0.5, score=0.8, at="2026-09-10T08:00:00+00:00"):
@@ -26,17 +27,22 @@ def _query(intent="content", latency=2.0, first=0.5, score=0.8, at="2026-09-10T0
 
 class TestCssToken:
 
-    def test_reads_root_tokens(self):
-        assert css_token("series-1").startswith("#")
-        assert css_token("bg") == "#000000"
+    def test_css_token_follows_the_injected_mode(self, monkeypatch):
+        # Charts must use the same mode as the page's CSS, never the other one.
+        monkeypatch.setattr(styles.st, "markdown", lambda *a, **k: None)
+        styles.inject_css("dark")
+        assert css_token("bg") == "#0B1220"
+        styles.inject_css("light")
+        assert css_token("bg") == "#F8FAFC"
+        assert css_token("bg", "dark") == "#0B1220"
 
     def test_unknown_token_raises(self):
         with pytest.raises(KeyError):
             css_token("no-such-token")
 
     def test_every_token_the_charts_use_exists(self):
-        for name in ("series-1", "series-2", "text-muted", "text-dim", "border", "border-strong"):
-            assert f"--{name}:" in MEMEX_CSS
+        for name in ("series-1", "series-2", "text-muted", "text-dim", "border", "border-strong", "bg"):
+            assert name in palette("light")
             css_token(name)
 
 
