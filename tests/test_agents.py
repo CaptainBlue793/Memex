@@ -18,13 +18,14 @@ from agents.query_agent import (
     _FILTER_POOL_FACTOR,
     _apply_post_filters,
 )
-from agents.file_finder import FileFinder
+from agents.file_finder import FileFinder, parse_file_request
 from agents.reranker import ReRanker
 from agents.summarizer import Summarizer, SummarizerResponse
 from agents.graph import MemexGraph
 from agents.router import (
     QueryIntent,
     classify_intent,
+    parse_file_type,
     MetaResponder,
     ChitchatResponder,
 )
@@ -534,6 +535,63 @@ class TestRouter:
     ])
     def test_chitchat_intent(self, q):
         assert classify_intent(q) == QueryIntent.CHITCHAT
+
+    @pytest.mark.parametrize("q", [
+        "How many projects do I have?", "HOW MANY PROJECTS DO I HAVE", "how many projects are there",
+        "what projects do I have", "which projects do I have?", "list my projects",
+        "show me my projects", "which projects are on this computer?",
+        "what projects are on my machine", "which projects live on this machine?",
+    ])
+    def test_projects_intent(self, q):
+        assert classify_intent(q) == QueryIntent.PROJECTS
+
+    @pytest.mark.parametrize("q", [
+        "What have I been working on lately?", "what have i been working on",
+        "what did I work on recently?", "what am I working on?", "show me my recent files",
+        "show my latest files", "what files did I change recently?", "recent files",
+    ])
+    def test_recent_intent(self, q):
+        assert classify_intent(q) == QueryIntent.RECENT
+
+    @pytest.mark.parametrize("q", [
+        "How many PDFs do I have?", "how many photos do I have", "how many pictures do I have",
+        "how many images have you indexed?", "how many python files do I have?",
+        "how many word documents do I have?", "how many .csv files are there?",
+    ])
+    def test_counting_a_type_is_meta(self, q):
+        assert classify_intent(q) == QueryIntent.META
+
+    @pytest.mark.parametrize("q", [
+        "what have I been working on in the thesis repo?", "what did I work on for the client?",
+        "how many projects does the EU fund?", "which projects use pytorch?", "list my project ideas",
+        "how many images do I need for training?", "how many PDFs did the client send?",
+    ])
+    def test_look_alikes_stay_content(self, q):
+        assert classify_intent(q) == QueryIntent.CONTENT
+
+    @pytest.mark.parametrize("q, plural, exts", [
+        ("How many PDFs do I have?", "PDF files", {".pdf"}),
+        ("how many word documents do I have?", "Word documents", {".docx"}),
+        ("how many spreadsheets do I have?", "spreadsheets", {".xlsx", ".xlsm", ".csv"}),
+        ("how many .csv files are there?", "`.csv` files", {".csv"}),
+        ("how many python files do I have?", "Python files", {".py"}),
+    ])
+    def test_file_type_asked_for(self, q, plural, exts):
+        t = parse_file_type(q)
+        assert t.plural == plural and t.extensions == exts
+
+    def test_photos_are_images(self):
+        assert ".jpg" in parse_file_type("how many photos do I have").extensions
+
+    def test_no_file_type_for_all_files(self):
+        assert parse_file_type("how many files do you have?") is None
+
+    def test_every_tile_reaches_its_answer(self):
+        from ui.components import STARTER_QUESTIONS
+        intents = [classify_intent(q) for _, q in STARTER_QUESTIONS]
+        assert intents == [QueryIntent.PROJECTS, QueryIntent.RECENT, QueryIntent.META,
+                           QueryIntent.META, QueryIntent.CONTENT, QueryIntent.CHITCHAT]
+        assert parse_file_request(STARTER_QUESTIONS[4][1]).explicit
 
     def test_meta_responder_reports_counts(self, tmp_path):
         m = Manifest(db_path=tmp_path / "m.db")

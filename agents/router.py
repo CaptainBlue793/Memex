@@ -14,11 +14,13 @@
 # ─────────────────────────────────────────
 
 import re
+from dataclasses import dataclass
 from enum import Enum
 
 from agents.summarizer import SummarizerResponse
 from storage.manifest import Manifest
 from storage.vector_store import VectorStore
+from utils.file_types import EXTENSION_MAP, ParserStrategy
 from utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -29,6 +31,8 @@ class QueryIntent(str, Enum):
     FILES = "files"         # content question answered by file name; set by the graph
     META = "meta"
     CHITCHAT = "chitchat"
+    PROJECTS = "projects"   # "how many projects do I have?" — agents/overview.py
+    RECENT = "recent"       # "what have I been working on lately?" — agents/overview.py
 
 
 # ── Intent classification ──────────────────
@@ -102,6 +106,7 @@ _META_DETERMINERS = _words(
 _META_NOUN = _words(
     "files", "documents", "docs", "spreadsheets", "presentations", "notebooks", "chunks", "folders", "directories", "things",
     "file ?types", "extensions", "(?:kinds?|types?) of files",
+    "pdfs", "photos", "images", "pictures",
 )
 # What may follow the noun: only words that keep the question about the index.
 _META_TAIL = _words(
@@ -126,6 +131,29 @@ _META_RE = re.compile(
     + _words("are you (?:healthy|up to date)") + "|"
     + _words("how big is (?:your|the) (?:index|knowledge base)")
     + ")"
+)
+
+
+# PROJECTS and RECENT — questions about the whole collection that retrieval can't
+# answer (it reads ~8 passages: it can't count, and has no sense of "lately").
+# Whole-message matches, like everything above: "which projects use pytorch?"
+# has words left over and goes to retrieval.
+_ON_MACHINE = "(?:on|in) (?:this|my|the) (?:computer|machine|pc|laptop) "
+_PROJECTS_RE = re.compile(
+    "(?:how many|what|which) projects "
+    f"(?:do i have |have i got |are there |(?:are|live) {_ON_MACHINE})?"
+    "|(?:list|show(?: me)?) (?:all )?(?:of )?my projects "
+)
+_LATELY = "(?:lately|recently|this week|last week|these days|today|right now|now) "
+_RECENT_RE = re.compile(
+    "(?:what have i been (?:working on|doing|up to) "
+    "|what did i (?:work on|do|change|edit) "
+    "|what am i working on "
+    "|what files did i (?:change|edit|modify|work on|touch) "
+    "|what (?:has )?changed "
+    f")(?:{_LATELY})?"
+    "|(?:(?:show|list)(?: me)? )?(?:my )?(?:recent|latest|newest|recently changed) "
+    "(?:files|documents|docs|work|changes) "
 )
 
 
@@ -166,9 +194,67 @@ def classify_intent(query: str) -> QueryIntent:
     """
     if _chitchat_kind(query):
         return QueryIntent.CHITCHAT
-    if _META_RE.fullmatch(_without_opener(_normalise(query))):
+    text = _without_opener(_normalise(query))
+    if _META_RE.fullmatch(text):
         return QueryIntent.META
+    if _PROJECTS_RE.fullmatch(text):
+        return QueryIntent.PROJECTS
+    if _RECENT_RE.fullmatch(text):
+        return QueryIntent.RECENT
     return QueryIntent.CONTENT
+
+
+# ── One file type ──────────────────────────
+
+@dataclass(frozen=True)
+class FileType:
+    """A kind of file a question names: "PDFs", "photos", ".csv files"."""
+    singular: str
+    plural: str
+    extensions: frozenset[str]
+
+
+_IMAGE_EXTS = frozenset(
+    ext for ext, strategy in EXTENSION_MAP.items() if strategy is ParserStrategy.IMAGE
+)
+_PDF = FileType("PDF file", "PDF files", frozenset({".pdf"}))
+_WORD = FileType("Word document", "Word documents", frozenset({".docx"}))
+_SHEET = FileType("spreadsheet", "spreadsheets", frozenset({".xlsx", ".xlsm", ".csv"}))
+_CSV = FileType("CSV file", "CSV files", frozenset({".csv"}))
+_SLIDES = FileType("presentation", "presentations", frozenset({".pptx"}))
+_NOTEBOOK = FileType("notebook", "notebooks", frozenset({".ipynb"}))
+_IMAGE = FileType("image", "images", _IMAGE_EXTS)
+_PYTHON = FileType("Python file", "Python files", frozenset({".py"}))
+_MARKDOWN = FileType("Markdown file", "Markdown files", frozenset({".md"}))
+_TEXT = FileType("text file", "text files", frozenset({".txt"}))
+
+_TYPE_WORDS: dict[str, FileType] = {
+    **dict.fromkeys(("pdf", "pdfs"), _PDF),
+    **dict.fromkeys(("word", "docx"), _WORD),
+    **dict.fromkeys(("spreadsheet", "spreadsheets", "excel", "xlsx"), _SHEET),
+    "csv": _CSV,
+    **dict.fromkeys(("presentation", "presentations", "powerpoint", "pptx", "slides"), _SLIDES),
+    **dict.fromkeys(("notebook", "notebooks", "jupyter", "ipynb"), _NOTEBOOK),
+    **dict.fromkeys(("image", "images", "photo", "photos", "picture", "pictures"), _IMAGE),
+    **dict.fromkeys(("python", "py"), _PYTHON),
+    **dict.fromkeys(("markdown", "md"), _MARKDOWN),
+    **dict.fromkeys(("text", "txt"), _TEXT),
+}
+# An extension written out: ".csv files". Starts with a letter, so "v2.0" isn't one.
+_DOTTED_EXT_RE = re.compile(r"(?<![\w.])\.([a-z][a-z0-9]{0,5})\b")
+
+
+def parse_file_type(query: str) -> FileType | None:
+    """The one kind of file a question about the index names, or None for all files."""
+    text = query.lower()
+    dotted = _DOTTED_EXT_RE.search(text)
+    if dotted:
+        ext = "." + dotted.group(1)
+        return FileType(f"`{ext}` file", f"`{ext}` files", frozenset({ext}))
+    for word in re.findall(r"[a-z0-9]+", text):
+        if word in _TYPE_WORDS:
+            return _TYPE_WORDS[word]
+    return None
 
 
 # ── Meta responder ─────────────────────────
