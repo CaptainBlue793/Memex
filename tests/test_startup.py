@@ -230,6 +230,14 @@ def test_chat_stays_beside_every_tab(chatting, tab):
     assert app.sidebar.radio(key="left_tab").value == tab
 
 
+def test_no_streamlit_warning_when_switching_tabs(chatting, monkeypatch):
+    """Streamlit warns once per process about a keyed widget with a default; reset that."""
+    from streamlit.elements.lib import policies
+    monkeypatch.setattr(policies, "_shown_default_value_warning", False)
+    app = _tab(_open(), "Chats")
+    assert not app.warning
+
+
 def test_analytics_fits_the_left_half(chatting):
     app = _tab(_open(), "Analytics")
     assert any("Index growth" in m.value for m in app.sidebar.markdown)

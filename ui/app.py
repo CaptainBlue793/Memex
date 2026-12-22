@@ -182,7 +182,11 @@ def _index_started_before() -> bool:
 
 
 def _init_session():
-    defaults = dict(messages=[], indexing_done=False, setup_complete=False, launch_index_requested=False, show_model_setup=False)
+    # The open tab starts in session state rather than as the radio's `index`:
+    # a keyed widget with a non-first default whose value is also set through
+    # session state (as _KEPT_KEYS does) makes Streamlit print a warning.
+    defaults = dict(messages=[], indexing_done=False, setup_complete=False, launch_index_requested=False, show_model_setup=False,
+                    left_tab=_FIRST_TAB)
     for k, v in defaults.items():
         if k not in st.session_state:
             st.session_state[k] = v
@@ -351,7 +355,7 @@ def _render_left_half(
     with st.sidebar.container():
         st.markdown('<span class="memex-tabs"></span>', unsafe_allow_html=True)
         tab = st.radio(
-            "Left half", LEFT_TABS, index=LEFT_TABS.index(_FIRST_TAB), horizontal=True,
+            "Left half", LEFT_TABS, horizontal=True,
             key="left_tab", label_visibility="collapsed",
         )
 
