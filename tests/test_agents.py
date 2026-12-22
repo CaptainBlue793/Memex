@@ -643,6 +643,11 @@ class TestRouter:
         resp = MetaResponder(m, vs).answer("how many files?")
         assert "haven't indexed" in resp.text.lower()
 
+    def test_replies_name_no_ones_projects(self):
+        for reply in (ChitchatResponder._CAPABILITY_REPLY, ChitchatResponder._GREETING_REPLY,
+                      ChitchatResponder._THANKS_REPLY):
+            assert "FrameSmith" not in reply and "ArxivLens" not in reply
+
     def test_chitchat_responder_capability(self):
         resp = ChitchatResponder().answer("what can you do?")
         assert "Memex" in resp.text

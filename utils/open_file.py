@@ -20,12 +20,15 @@ OPENABLE = frozenset({
 
 def open_file(path: str) -> bool:
     """
-    Open a document, or show any other file in its folder.
+    Open a document or a folder, or show any other file in its folder.
 
-    Returns True if the file was opened, False if it was shown in its folder.
+    Returns True if it was opened, False if it was shown in its folder.
     Raises FileNotFoundError if it's gone, or OSError if nothing can open it.
     """
     target = Path(path)
+    if target.is_dir():
+        _launch(target)                 # a project's folder: opens in the file manager
+        return True
     if not target.is_file():
         raise FileNotFoundError(path)
     if target.suffix.lower() in OPENABLE:

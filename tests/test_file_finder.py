@@ -177,3 +177,21 @@ class TestAnswer:
     @pytest.mark.parametrize("q", ["where is my flight leaving from?", "what is raft?"])
     def test_no_note_unless_a_file_was_clearly_meant(self, make_finder, q):
         assert make_finder("a.md").not_found_note(q) == ""
+
+
+class TestResumeAndCV:
+    """A résumé is often saved as a CV, and the other way round."""
+
+    def test_resume_finds_a_cv(self, make_finder):
+        finder = make_finder("docs/Palak_CV.pdf", "docs/notes.md")
+        assert _found(finder, "Where is my resume file?") == ["docs/Palak_CV.pdf"]
+
+    def test_cv_finds_a_resume(self, make_finder):
+        assert _found(make_finder("docs/Résumé 2025.pdf"), "where is my cv?") == ["docs/Résumé 2025.pdf"]
+
+    def test_curriculum_vitae_finds_a_cv(self, make_finder):
+        assert _found(make_finder("cv.docx"), "where is my curriculum vitae file") == ["cv.docx"]
+
+    def test_no_resume_is_said_plainly(self, make_finder):
+        assert "No file name matches “resume”" in make_finder("a.md").not_found_note(
+            "Where is my resume file?")

@@ -350,21 +350,18 @@ class ChitchatResponder:
     """Handles greetings and 'what can you do' style questions with a helpful,
     onboarding-style reply instead of running retrieval over the user's files."""
 
+    # Generic on purpose: it's what anyone sees from the Help tile.
     _CAPABILITY_REPLY = (
-        "I'm **Memex**, your personal knowledge assistant. I've read and indexed "
-        "your files, and I answer questions using only what's actually in them — "
-        "with the source file cited on every answer.\n\n"
-        "I'm best at **content questions about your documents, notes, and code**. "
-        "Try things like:\n"
-        "- \"What did I write about cross-encoder re-ranking?\"\n"
-        "- \"How do I run the FrameSmith optimizer?\"\n"
-        "- \"Summarize my notes on distributed consensus.\"\n"
-        "- \"Where did I describe the ArxivLens embedding pipeline?\"\n\n"
-        "To find a file by its name, ask *\"where is my passport_scan file?\"* — "
-        "then click it to open it.\n\n"
-        "You can also ask about the index itself — e.g. \"how many files did you "
-        "index?\" The sidebar shows live stats, and each answer has an expandable "
-        "\"source passages\" panel so you can see exactly what I based it on."
+        "I'm **Memex**. I've read the files in the folders you chose, and I answer "
+        "questions from what's actually in them, citing the files I used.\n\n"
+        "Things to try:\n"
+        "- \"How many projects do I have?\" or \"What have I been working on lately?\"\n"
+        "- \"Summarise my notes on <a topic>\" or \"What did I write about <a topic>?\"\n"
+        "- \"Compare <one thing> and <another>\"\n"
+        "- \"Where is my resume file?\" finds a file by its name; click it to open it.\n"
+        "- \"What kinds of files do I have?\" or \"How many PDFs do I have?\" tell you "
+        "what's indexed.\n\n"
+        "Every answer lists its sources underneath, and each one opens with a click."
     )
 
     _GREETING_REPLY = (
