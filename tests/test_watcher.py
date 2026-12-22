@@ -229,3 +229,9 @@ class TestUserSettings:
         monkeypatch.setenv("MEMEX_HOME", str(tmp_path))
         globs, _ = watcher.get_exclusions(watcher._load_config())
         assert f"{watcher.expand_path(str(tmp_path))}/**" in globs
+
+
+def test_watched_roots_expand_the_configured_folders(monkeypatch):
+    monkeypatch.setattr(watcher, "_load_config",
+                        lambda: {"watch": {"directories": ["~/Docs", None]}})
+    assert watcher.watched_roots() == [Path.home() / "Docs"]

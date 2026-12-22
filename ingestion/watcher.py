@@ -95,6 +95,11 @@ def _watch_dirs(cfg: dict) -> list[str]:
     return [expand_path(d) for d in raw if d]
 
 
+def watched_roots() -> list[Path]:
+    """The folders Memex reads, as configured now (settings.yaml, else config.yaml)."""
+    return [Path(d) for d in _watch_dirs(_load_config())]
+
+
 # ── Traversal exclusion helpers ────────────
 #
 # These make a broad scan (e.g. the whole user profile) fast and safe:
