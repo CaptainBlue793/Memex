@@ -7,7 +7,7 @@
 **Ask questions about your own files in plain English, and get answers that cite their sources. Everything runs on your own computer.**
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 922 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 1,023 tests passing
 </sub>
 
 <p>
@@ -18,7 +18,7 @@ Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 922 tests passing
 </div>
 
 <p align="center">
-  <img src="images/screenshot-chat.png" width="880" alt="Memex answering a question with inline citations and ranked sources">
+  <img src="images/screenshot-chat.png" width="880" alt="Memex with its Settings tab open in the left half, answering a question in the right half with an inline citation and its sources">
 </p>
 
 ---
@@ -72,6 +72,12 @@ using only those passages.
   from the file names, in under a second.
 - **Handles comparisons.** A question about several things at once, such as *"What was the rent in
   2023 and in 2024?"*, is split into separate searches so that each part is found.
+- **Answers questions about all your files.** *"How many projects do I have?"*, *"What have I
+  been working on lately?"* and *"How many PDFs do I have?"* are answered from the whole index in
+  under a second, without the language model. These and three more sit on an empty chat as
+  one-click starter questions.
+- **A split screen.** The chat fills the right half of the window. The left half has tabs for
+  your chats, the analytics and the settings, so they are one click away without hiding the chat.
 - **Keeps your chats.** Conversations are saved, so they survive a refresh or a restart.
 - **Measured, not assumed.** A built-in evaluation measures answer quality against a fixed set of
   test questions, and an analytics page shows speed and quality over time.
@@ -182,12 +188,12 @@ On Windows, `memex.bat` does step 4 with a double-click.
 Open <http://localhost:8501> in your browser (the Windows setup opens it for you). Memex asks you
 to choose a language model and an embedding model (the Windows setup has already chosen them, so
 this page is skipped), then shows a **Launch Index** button. When you click it, the chat opens and
-Memex starts reading your files in the background. The sidebar shows its progress, and a notice
+Memex starts reading your files in the background. The Settings tab shows its progress, and a notice
 explains that answers only cover the files read so far.
 
 The first index takes a while. Later starts only read files that are new or have changed. Memex
 remembers your models, so later visits open straight into the chat. To switch models, use
-**Change models** in the sidebar.
+**Change models** in the Settings tab.
 
 ### Configuration
 
@@ -212,6 +218,19 @@ Two settings in the `llm` section of `config.yaml` have the largest effect on sp
 
 ## Using Memex
 
+### The window
+
+The window is split in two. The chat is on the right and stays there. The left half has three
+tabs:
+
+- **Chats**: your saved chats, **New chat**, **Delete this chat** and the search filters.
+- **Analytics**: charts of the index, answer speed and retrieval quality.
+- **Settings**: the models in use, the index and its progress, **Re-index files**, **Health
+  check** and **Appearance**.
+
+Memex opens on Settings. The arrow at the top of the left half hides it, giving the chat the whole
+window.
+
 ### Asking questions
 
 Type a question in the chat box. Memex searches your files, writes an answer from the passages
@@ -220,8 +239,13 @@ refer to the passages in that list. Follow-up questions can refer back to the co
 example *"And what about the second one?"*. Memex rewrites them into complete questions before
 searching.
 
-The **Search filters** in the sidebar narrow the search to certain file types, folders or
-modification dates.
+An empty chat offers six starter questions, the ones people usually ask first when they try a
+system like this: how many projects you have, what you have been working on lately, what kinds of
+files you have, how many PDFs, where your resume is, and what Memex can do. Click one to ask it.
+
+The **Search filters** in the Chats tab narrow the search to certain file types, folders or
+modification dates. They keep applying while another tab is open, and a line above the chat box
+says so.
 
 ### Finding a file
 
@@ -231,6 +255,26 @@ alone, without the language model, so the answer appears in under a second. Capi
 accents, spaces, underscores and hyphens do not matter, and a folder name can narrow the search.
 This also finds files that contain no text, such as a photo. If no file name matches, Memex
 searches the contents of your files instead.
+
+### Questions about all your files
+
+Some questions are about your files as a whole rather than what is inside them. A normal answer
+reads the 8 best passages, so it cannot count across thousands of files and has no sense of time.
+These questions are answered from the index itself instead, in under a second and without the
+language model:
+
+- **Projects.** *"How many projects do I have?"* lists every folder that holds a git repository
+  or a project file such as `pyproject.toml` or `package.json`, the most recently changed first.
+  A folder inside a project counts as part of it, and a watched folder such as your home folder
+  never counts as a project. Click a project to open its folder.
+- **Recent work.** *"What have I been working on lately?"* lists the files changed in the last
+  14 days, grouped by project or folder. If nothing changed in that time, it lists the 10 files
+  changed most recently.
+- **Counts.** *"How many PDFs do I have?"* counts one type of file, photos and other files without
+  text included, and names the folders most of them are in. *"What kinds of files do I have?"*
+  gives the totals for every type.
+
+All three respect the search filters.
 
 ### Opening a source
 
@@ -242,26 +286,26 @@ file types that open directly is `OPENABLE` in `utils/open_file.py`.
 ### Saved chats
 
 Every finished answer is saved together with its sources. A refresh or restart brings back your
-most recent chat, and the sidebar lists the earlier ones. **New chat** starts a conversation
+most recent chat, and the Chats tab lists the earlier ones. **New chat** starts a conversation
 without the earlier questions as context. **Delete this chat** asks for confirmation and then
 removes the chat permanently.
 
 ### Appearance
 
 Memex comes in a light and a dark theme, and follows the light or dark setting of Windows (or
-GNOME on Linux). The **Appearance** switch at the bottom of the sidebar overrides it: *System*,
+GNOME on Linux). The **Appearance** switch in the Settings tab overrides it: *System*,
 *Light* or *Dark*. Memex remembers the choice. The setup program and the uninstaller follow
 the system setting.
 
 ### Analytics
 
 <p align="center">
-  <img src="images/screenshot-analytics.png" width="880" alt="Analytics page: index growth, chunks by file type, query latency and retrieval quality">
+  <img src="images/screenshot-analytics.png" width="880" alt="The Analytics tab in the left half beside the chat: index growth, chunks by file type, answer times and retrieval quality">
 </p>
 
-<p align="center"><sub>A one-day-old index of this repository, so the growth chart still shows a single point. The first answer's time includes loading the model.</sub></p>
+<p align="center"><sub>A new index of 30 test files, so the growth chart shows a single point. The first answer's time includes loading the model.</sub></p>
 
-The **Analytics** view in the sidebar shows how the system performs:
+The **Analytics** tab in the left half shows how the system performs:
 
 - **Index growth** shows how many passages have been indexed over time, and which file types
   they come from.
@@ -303,14 +347,15 @@ learns about them. **Answering** searches what was saved and writes an answer.
 | | `vector_store.py` | Stores and searches the passage vectors in ChromaDB |
 | | `chat_store.py` | Saves and loads chats |
 | `agents/` | `router.py` | Recognises small talk and questions about the index, which need no search |
+| | `overview.py`, `projects.py` | Answer questions about all your files: projects, recent work |
 | | `file_finder.py` | Answers requests for a file by its name |
 | | `query_agent.py` | Retrieves candidate passages by meaning and by keywords |
 | | `reranker.py` | Re-scores the candidates and keeps the best ones |
 | | `search.py` | Combines retrieval and re-ranking, and searches each part of a multi-part question |
 | | `summarizer.py`, `ollama_llm.py` | Write the answer with the language model, and split or rewrite questions |
 | | `graph.py` | Connects the steps above into one pipeline |
-| `ui/` | `app.py`, `components.py` | The Streamlit interface: the chat, the sidebar and the sources |
-| | `analytics.py`, `model_setup.py` | The analytics view and the model setup page |
+| `ui/` | `app.py`, `components.py` | The Streamlit interface: the chat, the left half's tabs and the sources |
+| | `analytics.py`, `model_setup.py` | The Analytics tab and the model setup page |
 | `eval/` | `run_eval.py`, `harness.py` | Measure answer quality against the test questions in `golden.yaml` |
 | *(project root)* | `main.py` | Checks that Ollama and the models are ready, then starts the app |
 
@@ -371,7 +416,8 @@ Answering a question involves deciding what kind of message it is, finding the m
 passages, and writing an answer from them.
 
 **1. Routing.** Some messages need no search at all. A greeting, a thank-you or a question about
-the index itself ("How many files do you have?") receives an immediate reply. The router gives
+the index itself ("How many files do you have?", "How many projects do I have?", "What have I
+been working on lately?") receives an immediate reply, built from the index. The router gives
 such a reply only when the *whole* message is small talk or about the index. A message with
 anything else in it goes to the search, so "great, thanks" is treated as thanks, while "great
 expectations summary" is searched for. An unnecessary search costs a few seconds, whereas a wrong
@@ -454,7 +500,7 @@ question or an answer.
 **The optional cloud model.** Setting `LLM_PROVIDER=claude` sends the final step, writing the
 answer, to the Anthropic API for higher answer quality. This means that the question and the
 retrieved passages leave your computer. Retrieval stays local, and switching does not require
-re-indexing. While the cloud model is active, the footer of the sidebar changes from *"100%
+re-indexing. While the cloud model is active, the footer of the left half changes from *"100%
 local"* to *"answers sent to cloud"*, so the privacy claim is never silently wrong.
 
 ## Performance
@@ -577,7 +623,7 @@ Three conclusions follow from these results:
 uv run --group installer --group release pytest tests/ -q
 ```
 
-The 922 tests take about three minutes (without the two groups, the setup wizard's tests are
+The 1,023 tests take about three minutes (without the two groups, the setup wizard's tests are
 skipped). They never touch your real index: the vector store, the
 manifest and the evaluation all run in temporary folders, and the watcher's event handling is
 tested with simulated file events. The embedding tests load the real embedding model, so the
@@ -632,7 +678,7 @@ first run needs it in the Hugging Face cache, or a network connection to downloa
   answers can only use the passages that were found.
 - **Some files are not read:** password-protected Office files, the older `.doc`, `.xls` and
   `.ppt` formats, charts, and text inside pictures on slides.
-- **"List my PDFs" returns totals,** not the files themselves.
+- **Counting a file type gives the number and the main folders,** not the full list of files.
 - **Some folder names are always skipped,** including `data`, `env`, `tmp` and `Temp`. The full
   lists are `watch.exclude_dirs` and `watch.exclude` in `config.yaml`. Remove a name from them if
   you keep real files in such a folder.
@@ -653,6 +699,8 @@ first run needs it in the Hugging Face cache, or a network connection to downloa
 - [x] Indexing in the background, with progress shown
 - [x] PowerPoint, Excel and Jupyter notebooks
 - [x] Questions that compare two or more things
+- [x] A split screen: the chat beside tabs for chats, analytics and settings
+- [x] Starter questions about all your files: projects, recent work and counts
 
 ## About the name
 
