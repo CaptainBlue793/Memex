@@ -657,6 +657,51 @@ class TestRouter:
             "how many PDFs do I have?", RetrievalFilters(folders=(str(Path("/d")),)))
         assert "**1** PDF file" in r.text and "Only files in the current filter" in r.text
 
+    @pytest.mark.parametrize("q", ["What changed?", "What did I change?", "What did I do?",
+                                   "What did I edit?"])
+    def test_short_follow_ups_stay_content(self, q):
+        assert classify_intent(q) == QueryIntent.CONTENT
+
+    @pytest.mark.parametrize("q", ["what changed lately?", "what did I do this week?",
+                                   "what did I do yesterday", "what did I edit recently?"])
+    def test_a_time_word_makes_them_recent(self, q):
+        assert classify_intent(q) == QueryIntent.RECENT
+
+    @pytest.mark.parametrize("q", ["what are my projects?", "list projects", "show projects",
+                                   "how many projects do I have on this computer?",
+                                   "do I have any projects?"])
+    def test_more_projects_phrasings(self, q):
+        assert classify_intent(q) == QueryIntent.PROJECTS
+
+    @pytest.mark.parametrize("q", ["what have I worked on lately", "what was I working on",
+                                   "what files have I changed recently", "what files changed recently",
+                                   "what are my recent files", "what have I been working on this month"])
+    def test_more_recent_phrasings(self, q):
+        assert classify_intent(q) == QueryIntent.RECENT
+
+    @pytest.mark.parametrize("q, plural, exts", [
+        ("how many .png files do I have", "`.png` files", {".png"}),
+        ("how many png files do I have", "`.png` files", {".png"}),
+        ("how many jpgs do I have", "`.jpg` files", {".jpg"}),
+        ("how many json files are there", "`.json` files", {".json"}),
+        ("how many slides do I have", "presentations", {".pptx"}),
+    ])
+    def test_extensions_and_slides_are_counted(self, q, plural, exts):
+        assert classify_intent(q) == QueryIntent.META
+        t = parse_file_type(q)
+        assert t.plural == plural and t.extensions == exts
+
+    def test_file_types_include_files_without_text(self, tmp_path):
+        r = self._meta(tmp_path, [("/d/a.md", 1), ("/d/b.md", 1), ("/p/x.jpg", 0),
+                                  ("/p/y.jpg", 0), ("/p/z.jpg", 0)]).answer(
+            "What kinds of files do I have?")
+        assert "**5 files**" in r.text and ".jpg (3)" in r.text and ".md (2)" in r.text
+
+    def test_file_types_say_how_many_more(self, tmp_path):
+        r = self._meta(tmp_path, [(f"/d/f{i}.x{i}", 1) for i in range(12)]).answer(
+            "What kinds of files do I have?")
+        assert "and 2 more types" in r.text
+
     def test_meta_responder_empty_index(self, tmp_path):
         m = Manifest(db_path=tmp_path / "m.db")
         m.init()

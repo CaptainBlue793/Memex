@@ -101,16 +101,19 @@ _CAPABILITY_RE = re.compile(_words(
 _META_ASK = _words(
     "please", "can you", "could you", "do you know", "tell me", "and", "so",
 ) + "*"
+# Every extension Memex reads, without its dot: "how many png files", "jpgs".
+_EXT_WORDS = sorted({ext.lstrip(".") for ext in EXTENSION_MAP}, key=len, reverse=True)
 _META_DETERMINERS = _words(
     "all", "of", "my", "the", "your", "indexed", "searchable", "total",
     "pdf", "word", "docx", "markdown", "md", "text", "txt", "python", "py",
     "code", "image", "csv", "json", "html", "excel", "xlsx", "powerpoint", "pptx",
-    "jupyter", "ipynb",
+    "jupyter", "ipynb", *map(re.escape, _EXT_WORDS),
 ) + "*"
 _META_NOUN = _words(
     "files", "documents", "docs", "spreadsheets", "presentations", "notebooks", "chunks", "folders", "directories", "things",
     "file ?types", "extensions", "(?:kinds?|types?) of files",
-    "pdfs", "photos", "images", "pictures",
+    "pdfs", "photos", "images", "pictures", "slides",
+    *(re.escape(word) + "s" for word in _EXT_WORDS),
 )
 # What may follow the noun: only words that keep the question about the index.
 _META_TAIL = _words(
@@ -145,18 +148,30 @@ _META_RE = re.compile(
 _ON_MACHINE = "(?:on|in) (?:this|my|the) (?:computer|machine|pc|laptop) "
 _PROJECTS_RE = re.compile(
     "(?:how many|what|which) projects "
-    f"(?:do i have |have i got |are there |(?:are|live) {_ON_MACHINE})?"
-    "|(?:list|show(?: me)?) (?:all )?(?:of )?my projects "
+    f"(?:do i have |have i got |are there )?(?:(?:are |live )?{_ON_MACHINE})?"
+    "|what are my projects "
+    "|do i have any projects "
+    "|(?:list|show(?: me)?) (?:all )?(?:of )?(?:my )?projects "
 )
-_LATELY = "(?:lately|recently|this week|last week|these days|today|right now|now) "
+_LATELY = (
+    "(?:lately|recently|this week|last week|this month|these days|today|yesterday"
+    "|right now|now) "
+)
 _RECENT_RE = re.compile(
+    # The time word may be left out: these only ever mean recent work.
     "(?:what have i been (?:working on|doing|up to) "
-    "|what did i (?:work on|do|change|edit) "
-    "|what am i working on "
-    "|what files did i (?:change|edit|modify|work on|touch) "
-    "|what (?:has )?changed "
+    "|what have i worked on "
+    "|what (?:am|was) i working on "
+    "|what did i work on "
+    "|what files (?:did|have) i (?:change|changed|edit|edited|modify|modified|touch|touched"
+    "|work on|worked on) "
+    "|what files (?:have )?changed "
     f")(?:{_LATELY})?"
-    "|(?:(?:show|list)(?: me)? )?(?:my )?(?:recent|latest|newest|recently changed) "
+    # Without a time word these are follow-ups ("What changed?" after a
+    # question about release notes), which retrieval must get.
+    "|(?:what did i (?:do|change|edit) |what (?:has )?changed |what have i (?:done|changed|edited) )"
+    f"{_LATELY}"
+    "|(?:(?:show|list)(?: me)? |what are )?(?:my )?(?:recent|latest|newest|recently changed) "
     "(?:files|documents|docs|work|changes) "
 )
 
@@ -244,6 +259,7 @@ _TYPE_WORDS: dict[str, FileType] = {
     **dict.fromkeys(("markdown", "md"), _MARKDOWN),
     **dict.fromkeys(("text", "txt"), _TEXT),
 }
+_EXT_SET = frozenset(_EXT_WORDS)
 # An extension written out: ".csv files". Starts with a letter, so "v2.0" isn't one.
 _DOTTED_EXT_RE = re.compile(r"(?<![\w.])\.([a-z][a-z0-9]{0,5})\b")
 
@@ -258,10 +274,18 @@ def parse_file_type(query: str) -> FileType | None:
     for word in re.findall(r"[a-z0-9]+", text):
         if word in _TYPE_WORDS:
             return _TYPE_WORDS[word]
+        # An extension without its dot: "png files", "jpgs".
+        bare = word[:-1] if word.endswith("s") and word[:-1] in _EXT_SET else word
+        if bare in _EXT_SET:
+            ext = "." + bare
+            return FileType(f"`{ext}` file", f"`{ext}` files", frozenset({ext}))
     return None
 
 
 # ── Meta responder ─────────────────────────
+
+_TYPES_LISTED = 10      # file types named in the index summary
+
 
 class MetaResponder:
     """Answers questions about the index itself, straight from the manifest."""
@@ -307,7 +331,10 @@ class MetaResponder:
     def _summary(self) -> SummarizerResponse:
         stats = self.manifest.stats()
 
-        total_files = stats.get("total_files", 0)
+        # Every indexed file, those with no text (photos) included: the stats'
+        # file count and extension list only cover files with searchable text.
+        paths = self.manifest.all_indexed_paths()
+        total_files = len(paths)
         total_chunks = stats.get("total_chunks", 0)
         last_run_at = stats.get("last_run_at")
         last_status = stats.get("last_run_status")
@@ -322,10 +349,12 @@ class MetaResponder:
                 sources=[],
             )
 
-        # Breakdown by file type — searchable files only, matching total_files.
-        top_exts = ", ".join(
-            f"{ext} ({n})" for ext, n in self.manifest.distinct_extensions()[:6]
-        )
+        # Breakdown by file type, most common first, saying how many more there are.
+        types = Counter(Path(p).suffix.lower() or "(no extension)" for p in paths).most_common()
+        top_exts = ", ".join(f"{ext} ({n:,})" for ext, n in types[:_TYPES_LISTED])
+        if len(types) > _TYPES_LISTED:
+            more = len(types) - _TYPES_LISTED
+            top_exts += f" and {more} more type{'' if more == 1 else 's'}"
 
         lines = [
             f"I've indexed **{total_files:,} files** "
