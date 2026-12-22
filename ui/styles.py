@@ -264,11 +264,42 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     font-size: 0.94rem; color: var(--text-muted); line-height: 1.7;
     max-width: 430px; margin: 0 auto;
 }
-/* Label above the starter-question buttons. */
-.memex-empty-label {
-    text-align: center; font-size: 0.68rem; color: var(--text-faint);
-    text-transform: uppercase; letter-spacing: 0.1em; font-weight: 600;
-    margin: 2.25rem 0 0.7rem;
+/* ── Starter tiles ─────────────────────────
+   Six questions in two rows of three under the empty state. Each column that
+   holds a .memex-tile-kind label is drawn as a card; the button inside loses
+   its own chrome, and its ::after is stretched over the whole card, so the
+   entire tile is one click target. */
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) {
+    position: relative; gap: 0.2rem; height: 100%;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); box-shadow: var(--shadow-sm);
+    padding: 0.7rem 0.85rem 0.8rem;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind):hover,
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind):focus-within {
+    border-color: var(--accent-3); box-shadow: var(--shadow-md);
+}
+.memex-tile-kind {
+    font-size: 0.63rem; font-weight: 700; color: var(--accent-3);
+    text-transform: uppercase; letter-spacing: 0.09em;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) .element-container,
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) .stButton,
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) .stButton > div {
+    position: static !important;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) .stButton > button {
+    background: transparent !important; border: none !important;
+    box-shadow: none !important; padding: 0; min-height: 0;
+    justify-content: flex-start; text-align: left;
+    color: var(--text) !important; font-weight: 500; line-height: 1.4;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) .stButton > button::after {
+    content: ""; position: absolute; inset: 0; border-radius: var(--radius-sm);
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) .stButton > button:focus-visible {
+    outline: none;
 }
 
 /* ── Chat turns ────────────────────────────

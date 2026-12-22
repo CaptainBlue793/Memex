@@ -473,23 +473,29 @@ def render_filters(manifest: Manifest, total_files: int) -> None:
 
 # ── Empty state ────────────────────────────
 
-# Openers offered on a fresh session. Deliberately broad — the index covers the
-# whole user profile, so these work without knowing what's in it.
-STARTER_QUESTIONS = (
-    "What have I been working on lately?",
-    "Which projects live on this machine?",
-    "Summarise my notes on machine learning",
+# The six questions people tend to ask first when they try a system like this,
+# as (kind, question). Each has an answer that works on anyone's files: see
+# agents/router.py (projects, recent work, file types, counts), the file
+# finder (Find) and the help reply. Two rows of three.
+STARTER_QUESTIONS: tuple[tuple[str, str], ...] = (
+    ("Projects",   "How many projects do I have?"),
+    ("Recent",     "What have I been working on lately?"),
+    ("File types", "What kinds of files do I have?"),
+    ("Count",      "How many PDFs do I have?"),
+    ("Find",       "Where is my resume file?"),
+    ("Help",       "What can you do?"),
 )
+_TILES_PER_ROW = 3
 
 
 def render_empty_state() -> None:
     """
-    First-run hero plus one-click openers.
+    Title plus six one-click starter tiles.
 
-    A starter button parks its text in `pending_query`; the chat loop picks that
-    up on the rerun and answers it as if it had been typed. `st.chat_input`
-    can't be written to programmatically, so the value has to travel via
-    session state rather than being pushed into the box.
+    A tile parks its question in `pending_query`; the chat loop picks that up
+    on the rerun and answers it as if it had been typed. `st.chat_input` can't
+    be written to programmatically, so the value has to travel via session
+    state rather than being pushed into the box.
     """
     st.markdown(
         """
@@ -500,18 +506,18 @@ def render_empty_state() -> None:
                 Your entire knowledge base is one question away.
             </div>
         </div>
-        <div class="memex-empty-label">Try asking</div>
         """,
         unsafe_allow_html=True,
     )
 
-    # Keep the openers off the full page width — three buttons spread across
-    # 1160px read as a toolbar rather than as suggestions.
-    _, middle, _ = st.columns([1, 6, 1])
-    with middle:
-        for col, question in zip(st.columns(len(STARTER_QUESTIONS)), STARTER_QUESTIONS):
+    for row in range(0, len(STARTER_QUESTIONS), _TILES_PER_ROW):
+        for i, col in enumerate(st.columns(_TILES_PER_ROW), start=row):
+            kind, question = STARTER_QUESTIONS[i]
             with col:
-                if col.button(question, key=f"starter_{question}", use_container_width=True):
+                # styles.py turns the column holding this label into the tile.
+                st.markdown(f'<div class="memex-tile-kind">{kind}</div>',
+                            unsafe_allow_html=True)
+                if st.button(question, key=f"starter_{i}", use_container_width=True):
                     st.session_state["pending_query"] = question
                     st.rerun()
 

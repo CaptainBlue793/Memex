@@ -172,8 +172,9 @@ def test_answer_shows_its_files_and_credits_the_model_only_if_used(machine, inte
     app = _open()
     app.chat_input[0].set_value("where is my trip file?").run()
     assert not app.exception
-    # A set: AppTest keeps the streamed drawing as well as the one that replaces it.
-    assert {b.label for b in app.main.button} == {r"trip\.pdf"}
+    # A set: AppTest keeps the streamed drawing as well as the one that replaces
+    # it, and the empty chat's tiles from before the question.
+    assert {b.label for b in app.main.button if b not in _tiles(app)} == {r"trip\.pdf"}
     footer = next(m.value for m in app.markdown if "memex-answer-meta" in m.value and "<div" in m.value)
     assert ("qwen3:14b" in footer) is names_model
 
@@ -249,6 +250,32 @@ def test_filters_still_apply_when_their_tab_is_closed(chatting):
     _ask(app, "one")
     assert chatting.graph.stream.call_args.args[2].extensions == (".md",)
     assert any("Filtering · .md" in m.value for m in app.markdown)
+
+
+# ── Starter tiles ──────────────────────────
+
+def _tiles(app):
+    return [b for b in app.button if (b.key or "").startswith("starter_")]
+
+
+def test_empty_chat_offers_the_six_tiles(chatting):
+    from ui.components import STARTER_QUESTIONS
+    assert [b.label for b in _tiles(_open())] == [q for _, q in STARTER_QUESTIONS]
+
+
+def test_a_tile_asks_its_question(chatting):
+    app = _open()
+    app.button(key="starter_0").click().run()
+    assert _conversation(app) == ["How many projects do I have?",
+                                  "Answer to How many projects do I have?"]
+
+
+def test_tiles_leave_once_the_chat_starts(chatting):
+    app = _open()
+    _ask(app, "one")
+    # AppTest keeps the drawing from before the answer's rerun; the browser
+    # clears it. A plain run shows what's left on screen.
+    assert not _tiles(app.run())
 
 
 def test_chat_survives_a_refresh(chatting):
