@@ -521,7 +521,7 @@ def render_empty_state() -> None:
 def render_indexing_banner() -> None:
     st.info(
         "Memex is still reading your files, newest first. You can ask questions now, "
-        "but answers may miss files it hasn't reached yet. Progress is in the sidebar.",
+        "but answers may miss files it hasn't reached yet. Progress is in Settings.",
         icon="⏳",
     )
 

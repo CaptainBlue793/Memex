@@ -73,6 +73,8 @@ def _save_choice(llm="qwen3:14b", embed="BAAI/bge-m3"):
 def _build_index(machine):
     manifest = Manifest(db_path=machine.db)
     manifest.init()
+    # One searchable file, so the file-type filter has something to offer.
+    manifest.upsert_file(str(Path(machine.db).parent / "note.md"), "h", 1, ".md", 1)
     manifest.complete_run(manifest.start_run(), 1, 1, 0, 0)
 
 
@@ -203,6 +205,45 @@ def _button(app, text):
     return next(b for b in app.sidebar.button if text in b.label)
 
 
+def _tab(app, name):
+    app.sidebar.radio(key="left_tab").set_value(name).run()
+    assert not app.exception
+    return app
+
+
+# ── The left half's tabs ───────────────────
+
+def test_left_half_opens_on_settings(chatting):
+    app = _open()
+    assert app.sidebar.radio(key="left_tab").value == "Settings"
+    assert _button(app, "Re-index") and _button(app, "Change models")
+    assert app.sidebar.radio(key="appearance")
+
+
+@pytest.mark.parametrize("tab", ["Chats", "Analytics", "Settings"])
+def test_chat_stays_beside_every_tab(chatting, tab):
+    app = _tab(_open(), tab)
+    _ask(app, "one")
+    assert _conversation(app) == ["one", "Answer to one"]
+    assert app.sidebar.radio(key="left_tab").value == tab
+
+
+def test_chats_tab_holds_the_chats_and_filters(chatting):
+    app = _tab(_open(), "Chats")
+    assert _button(app, "New chat")
+    app.sidebar.multiselect(key="filter_extensions")          # raises if missing
+    assert not [b for b in app.sidebar.button if "Re-index" in b.label]
+
+
+def test_filters_still_apply_when_their_tab_is_closed(chatting):
+    app = _tab(_open(), "Chats")
+    app.sidebar.multiselect(key="filter_extensions").set_value([".md"]).run()
+    _tab(app, "Settings")
+    _ask(app, "one")
+    assert chatting.graph.stream.call_args.args[2].extensions == (".md",)
+    assert any("Filtering · .md" in m.value for m in app.markdown)
+
+
 def test_chat_survives_a_refresh(chatting):
     app = _open()
     _ask(app, "one")
@@ -216,7 +257,7 @@ def test_chat_survives_a_refresh(chatting):
 
 
 def test_new_chat_keeps_the_old_one_in_the_list(chatting):
-    app = _open()
+    app = _tab(_open(), "Chats")
     _ask(app, "one")
     _button(app, "New chat").click().run()
     assert _conversation(app) == []
@@ -227,7 +268,7 @@ def test_new_chat_keeps_the_old_one_in_the_list(chatting):
 
 
 def test_older_chats_stay_reachable(chatting):
-    app = _open()
+    app = _tab(_open(), "Chats")
     for n in range(8):
         _ask(app, f"question {n}")
         _button(app, "New chat").click().run()
@@ -236,7 +277,7 @@ def test_older_chats_stay_reachable(chatting):
 
 
 def test_delete_needs_confirming_and_is_permanent(chatting):
-    app = _open()
+    app = _tab(_open(), "Chats")
     _ask(app, "one")
     app.sidebar.button(key="confirm_delete_chat").click().run()
     assert not app.exception
@@ -319,6 +360,15 @@ def test_reindex_is_not_offered_while_running(slow_index):
     slow_index.release()
 
 
+def test_index_progress_is_watched_from_every_tab(slow_index):
+    """Its fragment is what reruns the page when reading ends, clearing the banner."""
+    app = _open()
+    with patch.object(st, "experimental_fragment", wraps=st.experimental_fragment) as fragment:
+        _tab(app, "Chats")
+    assert any(c.kwargs.get("run_every") for c in fragment.call_args_list)
+    slow_index.release()
+
+
 def test_second_tab_does_not_index_again(chatting):
     _open()
     _open()
@@ -391,13 +441,13 @@ def test_launch_passes_theme_flags():
 
 
 def test_appearance_switch_keeps_the_other_sidebar_choices(theme_home):
-    app = _open()
-    app.sidebar.radio(key="view").set_value("Analytics").run()
+    app = _tab(_open(), "Chats")
+    app.sidebar.multiselect(key="filter_extensions").set_value([".md"]).run()
+    _tab(app, "Settings")
     app.sidebar.radio(key="appearance").set_value("Dark").run()
     assert not app.exception
-    assert app.sidebar.radio(key="view").value == "Analytics"
-    assert app.session_state["view"] == "Analytics"
-    assert len(app.chat_input) == 0                  # still on the Analytics page
+    assert app.sidebar.radio(key="left_tab").value == "Settings"
+    assert app.session_state["filter_extensions"] == [".md"]
 
 
 def test_appearance_switch_never_mixes_modes(theme_home):
