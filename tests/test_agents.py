@@ -22,6 +22,7 @@ from agents.file_finder import FileFinder, parse_file_request
 from agents.reranker import ReRanker
 from agents.summarizer import Summarizer, SummarizerResponse
 from agents.graph import MemexGraph
+from agents.overview import OverviewResponder
 from agents.router import (
     QueryIntent,
     classify_intent,
@@ -300,6 +301,7 @@ class TestMemexGraph:
         manifest.init()
         manifest.upsert_file("/docs/memex.md", "h", 60, ".md", 1)
         manifest.upsert_file("/photos/passport_scan.jpg", "h", 60, ".jpg", 0)
+        manifest.upsert_file(str(Path("/code/app/pyproject.toml")), "h", 1, ".toml", 1)
 
         graph = MemexGraph.__new__(MemexGraph)
         graph._query_agent = QueryAgent(embedder, vector_store, manifest)
@@ -322,6 +324,7 @@ class TestMemexGraph:
         graph._meta_responder = MetaResponder(manifest, vector_store)
         graph._chitchat_responder = ChitchatResponder()
         graph._file_finder = FileFinder(manifest)
+        graph._overview = OverviewResponder(manifest, ["/"], has_git=lambda d: False)
         graph._graph = graph._build_graph()
 
         return graph
@@ -430,6 +433,24 @@ class TestMemexGraph:
             logger.remove(sink)
         assert lines
         assert not [line for line in lines if "zebra" in line]
+
+    def test_graph_stream_projects(self, graph):
+        text = "".join(graph.stream("How many projects do I have?"))
+        assert "**1 project**" in text
+        assert graph.last_intent == "projects" and graph.last_files == [str(Path("/code/app"))]
+        graph._summarizer.answer_stream.assert_not_called()
+
+    def test_graph_stream_recent(self, graph):
+        "".join(graph.stream("what have I been working on lately?"))
+        assert graph.last_intent == "recent"
+        graph._summarizer.answer_stream.assert_not_called()
+
+    def test_graph_run_projects(self, graph):
+        assert "project" in graph.run("list my projects").text
+        graph._summarizer.answer.assert_not_called()
+
+    def test_graph_stream_counts_a_type(self, graph):
+        assert "**1** image" in "".join(graph.stream("how many images do I have?"))
 
     def test_graph_chitchat_query(self, graph):
         response = graph.run("hi")

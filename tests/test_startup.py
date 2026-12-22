@@ -161,7 +161,8 @@ def test_picking_another_model_is_kept_and_saved(machine):
     assert len(app.chat_input) == 1
 
 
-@pytest.mark.parametrize("intent, names_model", [("files", False), ("content", True)])
+@pytest.mark.parametrize("intent, names_model", [("files", False), ("content", True),
+                                                  ("projects", False)])
 def test_answer_shows_its_files_and_credits_the_model_only_if_used(machine, intent, names_model):
     _save_choice()
     _build_index(machine)
