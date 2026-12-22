@@ -33,6 +33,7 @@ from ui.components import (
     render_assistant_message,
     render_chat_list,
     render_filters,
+    filters_from_state,
     render_source_chips,
     render_source_chunks,
     render_empty_state,
@@ -292,10 +293,9 @@ def _render_sidebar(
         _render_index_panel(manifest, vector_store, indexer)
 
     # Retrieval filters — file count doubles as the facet cache key
-    filters = (
+    if view == "Chat":
         render_filters(manifest, stats.get("total_files", 0))
-        if view == "Chat" else RetrievalFilters()
-    )
+    filters = filters_from_state(st.session_state) if view == "Chat" else RetrievalFilters()
 
     # Actions
     st.sidebar.markdown(

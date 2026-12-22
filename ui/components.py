@@ -10,7 +10,7 @@ import math
 import re
 import shutil
 import streamlit as st
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -398,12 +398,43 @@ def _facets(_manifest: Manifest, index_size: int) -> tuple[list, list]:
     return _manifest.distinct_extensions(), _manifest.distinct_folders()
 
 
-def render_filters(manifest: Manifest, total_files: int) -> RetrievalFilters:
+def filters_from_state(
+    state: Mapping[str, object], today: date | None = None
+) -> RetrievalFilters:
+    """
+    The filters to apply to the next question, read from the filter widgets'
+    keys in session state. Read from state, not from the widgets, because the
+    widgets sit on the Chats tab and the chat beside them must stay filtered
+    while another tab is open. A missing key means that filter isn't set.
+    """
+    modified_after = None
+    days = _DATE_PRESETS.get(str(state.get("filter_modified", "Any time")))
+    if days is not None:
+        cutoff = (today or date.today()) - timedelta(days=days)
+        # Compare against local midnight — RetrievalFilters holds a POSIX mtime.
+        modified_after = datetime.combine(cutoff, time.min).timestamp()
+
+    return RetrievalFilters(
+        extensions=tuple(state.get("filter_extensions") or ()),
+        folders=tuple(state.get("filter_folders") or ()),
+        modified_after=modified_after,
+    )
+
+
+def render_filter_note(filters: RetrievalFilters) -> None:
+    """One line saying the search is narrowed, drawn where it's called."""
+    if filters.active:
+        st.markdown(
+            f'<div class="memex-filter-active">Filtering · {html.escape(filters.describe())}</div>',
+            unsafe_allow_html=True,
+        )
+
+
+def render_filters(manifest: Manifest, total_files: int) -> None:
     """
     Sidebar controls that narrow what retrieval is allowed to look at.
 
-    Returns the filters to apply to the next query — a default (inactive)
-    RetrievalFilters when nothing is selected.
+    Only draws them: what they select is read back with filters_from_state.
     """
     st.sidebar.markdown(
         '<div class="memex-section">Search filters</div>',
@@ -412,7 +443,7 @@ def render_filters(manifest: Manifest, total_files: int) -> RetrievalFilters:
 
     extensions, folders = _facets(manifest, total_files)
 
-    ext_choice = st.sidebar.multiselect(
+    st.sidebar.multiselect(
         "File type",
         options=[ext for ext, _ in extensions],
         format_func=lambda e: f"{e}  ({dict(extensions)[e]:,})",
@@ -420,7 +451,7 @@ def render_filters(manifest: Manifest, total_files: int) -> RetrievalFilters:
         key="filter_extensions",
     )
 
-    folder_choice = st.sidebar.multiselect(
+    st.sidebar.multiselect(
         "Folder",
         options=[folder for folder, _ in folders],
         # Full paths are far too long for the sidebar; the value keeps the full
@@ -430,32 +461,14 @@ def render_filters(manifest: Manifest, total_files: int) -> RetrievalFilters:
         key="filter_folders",
     )
 
-    preset = st.sidebar.selectbox(
+    st.sidebar.selectbox(
         "Modified",
         options=list(_DATE_PRESETS),
         key="filter_modified",
     )
 
-    modified_after = None
-    days = _DATE_PRESETS[preset]
-    if days is not None:
-        cutoff = date.today() - timedelta(days=days)
-        # Compare against local midnight — RetrievalFilters holds a POSIX mtime.
-        modified_after = datetime.combine(cutoff, time.min).timestamp()
-
-    filters = RetrievalFilters(
-        extensions=tuple(ext_choice),
-        folders=tuple(folder_choice),
-        modified_after=modified_after,
-    )
-
-    if filters.active:
-        st.sidebar.markdown(
-            f'<div class="memex-filter-active">Filtering · {filters.describe()}</div>',
-            unsafe_allow_html=True,
-        )
-
-    return filters
+    with st.sidebar:
+        render_filter_note(filters_from_state(st.session_state))
 
 
 # ── Empty state ────────────────────────────
