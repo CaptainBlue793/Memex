@@ -669,6 +669,10 @@ class TestRouter:
                       ChitchatResponder._THANKS_REPLY):
             assert "FrameSmith" not in reply and "ArxivLens" not in reply
 
+    def test_help_reply_has_no_angle_brackets(self):
+        """Markdown reads "<a topic>" as an HTML tag and drops it from the answer."""
+        assert "<" not in ChitchatResponder._CAPABILITY_REPLY
+
     def test_chitchat_responder_capability(self):
         resp = ChitchatResponder().answer("what can you do?")
         assert "Memex" in resp.text
