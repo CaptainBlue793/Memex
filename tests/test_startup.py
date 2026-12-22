@@ -228,6 +228,13 @@ def test_chat_stays_beside_every_tab(chatting, tab):
     assert app.sidebar.radio(key="left_tab").value == tab
 
 
+def test_analytics_fits_the_left_half(chatting):
+    app = _tab(_open(), "Analytics")
+    assert any("Index growth" in m.value for m in app.sidebar.markdown)
+    assert not app.sidebar.columns                 # charts stack, none side by side
+    assert not any('class="memex-title"' in m.value for m in app.sidebar.markdown)
+
+
 def test_chats_tab_holds_the_chats_and_filters(chatting):
     app = _tab(_open(), "Chats")
     assert _button(app, "New chat")
