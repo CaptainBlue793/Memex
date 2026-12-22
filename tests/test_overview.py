@@ -6,6 +6,7 @@
 #  check are all replaced, so nothing touches the disk but the manifest.
 # ─────────────────────────────────────────
 
+import gc
 import time
 from datetime import datetime
 from pathlib import Path
@@ -109,6 +110,9 @@ def test_recent_when_every_file_is_gone(make):
 
 def test_three_thousand_files_well_under_a_second(make):
     responder = make({f"p{i % 300}/f{i}.py": i % 30 for i in range(3000)})
+    # Earlier tests' models (on the GPU) can be left for the cycle collector;
+    # freeing them inside the timed part took ~2s. Clear them first.
+    gc.collect()
     started = time.perf_counter()
     responder.projects()
     responder.recent()
