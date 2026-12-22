@@ -64,3 +64,9 @@ def test_thousands_of_files_take_well_under_a_second():
     started = time.perf_counter()
     find_projects(paths, ["/home"], lambda d: False)
     assert time.perf_counter() - started < 0.5
+
+
+def test_a_marker_folder_holding_git_repos_is_not_a_project():
+    ps = _projects(["desk/package.json", "desk/dev/a/pyproject.toml", "desk/dev/b/package.json",
+                    "desk/dev/c/x.py"], git=["desk/dev/c"])
+    assert {p.folder.name for p in ps} == {"a", "b", "c"}

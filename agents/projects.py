@@ -8,7 +8,9 @@
 #  unpacked downloads have those too. A marker inside a folder that is already
 #  a project belongs to it (Memex/docs/diagrams/package.json is part of Memex),
 #  and a watched root is never a project, or a stray package.json in the home
-#  folder would turn the whole profile into one.
+#  folder would turn the whole profile into one. For the same reason a folder
+#  with project files but no repository, holding repositories further down,
+#  is a container rather than a project.
 # ─────────────────────────────────────────
 
 from collections.abc import Callable, Iterable, Sequence
@@ -74,9 +76,18 @@ def find_projects(
             markers.setdefault(file.parent, set()).add(kind)
     gits = {folder for folder in folders if has_git(folder)}
 
+    # A folder with project files but no repository that holds repositories
+    # further down is a container — a stray package.json on the Desktop above
+    # Desktop/dev/* — not one project swallowing them all.
+    candidates = markers.keys() | gits
+    candidates -= {
+        folder for folder in markers.keys() - gits
+        if any(git != folder and git.is_relative_to(folder) for git in gits)
+    }
+
     # Shallowest first, so an outer project is kept before anything inside it.
     kept: set[Path] = set()
-    for folder in sorted(markers.keys() | gits, key=lambda f: len(f.parts)):
+    for folder in sorted(candidates, key=lambda f: len(f.parts)):
         if not any(parent in kept for parent in folder.parents):
             kept.add(folder)
 
