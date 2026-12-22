@@ -179,9 +179,9 @@ class OverviewResponder:
                      "These are the files you changed most recently:"]
             lines += [f"- `{Path(p).name}` in `{Path(p).parent}` · {ago(t, now)}" for p, t in listed]
         else:
-            listed = recent[:RECENT_FALLBACK]
-            lines = self._recent_groups(paths, recent, now)
+            lines, listed = self._recent_groups(paths, recent, now)
 
+        # The chips under the answer are the files the text names, in its order.
         files = [p for p, _ in listed]
         return SummarizerResponse(
             text="\n".join(lines) + filter_note(filters),
@@ -191,23 +191,42 @@ class OverviewResponder:
 
     def _recent_groups(
         self, paths: list[str], recent: list[tuple[str, float]], now: float
-    ) -> list[str]:
-        """Recent files grouped by project, else by folder; newest group first."""
+    ) -> tuple[list[str], list[tuple[str, float]]]:
+        """
+        Recent files grouped by project, else by folder, newest group first: the
+        answer's lines, and the files they name (for the chips).
+        """
         projects = self._projects(paths)
-        groups: dict[str, list[tuple[str, float]]] = {}
+        # Keyed by folder, not name: two projects called "api" stay apart.
+        groups: dict[Path, list[tuple[str, float]]] = {}
+        is_project: set[Path] = set()
         for path, t in recent:                      # already newest first
             project = project_of(path, projects)
-            label = project.folder.name if project else short_folder(Path(path).parent)
-            groups.setdefault(label, []).append((path, t))
+            folder = project.folder if project else Path(path).parent
+            if project:
+                is_project.add(folder)
+            groups.setdefault(folder, []).append((path, t))
+
+        def label(folder: Path) -> str:
+            return folder.name if folder in is_project else short_folder(folder)
+
+        # Two groups with the same label are told apart by their parent folder.
+        labels = [label(folder) for folder in groups]
+        shown = list(groups.items())[:MAX_RECENT_GROUPS]
 
         n, g = len(recent), len(groups)
         lines = [f"In the last {RECENT_DAYS} days you changed **{n} file{_s(n)}** "
                  f"in {g} place{_s(g)}:"]
-        for label, items in list(groups.items())[:MAX_RECENT_GROUPS]:
-            newest = ", ".join(f"`{Path(p).name}` ({ago(t, now)})"
-                               for p, t in items[:_NEWEST_PER_GROUP])
-            lines.append(f"- **{label}** · {len(items)} file{_s(len(items))}: {newest}")
+        named: list[tuple[str, float]] = []
+        for folder, items in shown:
+            name = label(folder)
+            if labels.count(name) > 1:
+                name = short_folder(folder)
+            newest = items[:_NEWEST_PER_GROUP]
+            named += newest
+            listed = ", ".join(f"`{Path(p).name}` ({ago(t, now)})" for p, t in newest)
+            lines.append(f"- **{name}** · {len(items)} file{_s(len(items))}: {listed}")
         if g > MAX_RECENT_GROUPS:
             more = g - MAX_RECENT_GROUPS
             lines.append(f"…and {more} more place{_s(more)}.")
-        return lines
+        return lines, named

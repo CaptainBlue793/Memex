@@ -7,6 +7,7 @@
 # ─────────────────────────────────────────
 
 import gc
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -117,3 +118,13 @@ def test_three_thousand_files_well_under_a_second(make):
     responder.projects()
     responder.recent()
     assert time.perf_counter() - started < 1.0
+
+
+def test_same_named_projects_stay_apart(make):
+    r = make({"work/api/setup.py": 1, "play/api/setup.py": 2}).recent()
+    assert "**work/api** · 1 file" in r.text and "**play/api** · 1 file" in r.text
+
+
+def test_recent_chips_are_the_files_named(make):
+    r = make({f"n{g}/f{i}.md": 1 + g for g in range(4) for i in range(5)}).recent()
+    assert [Path(f).name for f in r.files] == re.findall(r"`([^`]+)` \(", r.text)
