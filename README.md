@@ -7,7 +7,7 @@
 **Ask questions about your own files in plain English, and get answers that cite their sources. Everything runs on your own computer.**
 
 <sub>
-Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 1,023 tests passing
+Python 3.12 · LangGraph · ChromaDB · Ollama · Streamlit · 1,053 tests passing
 </sub>
 
 <p>
@@ -623,7 +623,7 @@ Three conclusions follow from these results:
 uv run --group installer --group release pytest tests/ -q
 ```
 
-The 1,023 tests take about three minutes (without the two groups, the setup wizard's tests are
+The 1,053 tests take about three minutes (without the two groups, the setup wizard's tests are
 skipped). They never touch your real index: the vector store, the
 manifest and the evaluation all run in temporary folders, and the watcher's event handling is
 tested with simulated file events. The embedding tests load the real embedding model, so the
