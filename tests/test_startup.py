@@ -73,6 +73,8 @@ def _save_choice(llm="qwen3:14b", embed="BAAI/bge-m3"):
 def _build_index(machine):
     manifest = Manifest(db_path=machine.db)
     manifest.init()
+    # One searchable file, so the file-type filter has something to offer.
+    manifest.upsert_file(str(Path(machine.db).parent / "note.md"), "h", 1, ".md", 1)
     manifest.complete_run(manifest.start_run(), 1, 1, 0, 0)
 
 
@@ -159,7 +161,8 @@ def test_picking_another_model_is_kept_and_saved(machine):
     assert len(app.chat_input) == 1
 
 
-@pytest.mark.parametrize("intent, names_model", [("files", False), ("content", True)])
+@pytest.mark.parametrize("intent, names_model", [("files", False), ("content", True),
+                                                  ("projects", False)])
 def test_answer_shows_its_files_and_credits_the_model_only_if_used(machine, intent, names_model):
     _save_choice()
     _build_index(machine)
@@ -170,8 +173,9 @@ def test_answer_shows_its_files_and_credits_the_model_only_if_used(machine, inte
     app = _open()
     app.chat_input[0].set_value("where is my trip file?").run()
     assert not app.exception
-    # A set: AppTest keeps the streamed drawing as well as the one that replaces it.
-    assert {b.label for b in app.main.button} == {r"trip\.pdf"}
+    # A set: AppTest keeps the streamed drawing as well as the one that replaces
+    # it, and the empty chat's tiles from before the question.
+    assert {b.label for b in app.main.button if b not in _tiles(app)} == {r"trip\.pdf"}
     footer = next(m.value for m in app.markdown if "memex-answer-meta" in m.value and "<div" in m.value)
     assert ("qwen3:14b" in footer) is names_model
 
@@ -203,6 +207,86 @@ def _button(app, text):
     return next(b for b in app.sidebar.button if text in b.label)
 
 
+def _tab(app, name):
+    app.sidebar.radio(key="left_tab").set_value(name).run()
+    assert not app.exception
+    return app
+
+
+# ── The left half's tabs ───────────────────
+
+def test_left_half_opens_on_settings(chatting):
+    app = _open()
+    assert app.sidebar.radio(key="left_tab").value == "Settings"
+    assert _button(app, "Re-index") and _button(app, "Change models")
+    assert app.sidebar.radio(key="appearance")
+
+
+@pytest.mark.parametrize("tab", ["Chats", "Analytics", "Settings"])
+def test_chat_stays_beside_every_tab(chatting, tab):
+    app = _tab(_open(), tab)
+    _ask(app, "one")
+    assert _conversation(app) == ["one", "Answer to one"]
+    assert app.sidebar.radio(key="left_tab").value == tab
+
+
+def test_no_streamlit_warning_when_switching_tabs(chatting, monkeypatch):
+    """Streamlit warns once per process about a keyed widget with a default; reset that."""
+    from streamlit.elements.lib import policies
+    monkeypatch.setattr(policies, "_shown_default_value_warning", False)
+    app = _tab(_open(), "Chats")
+    assert not app.warning
+
+
+def test_analytics_fits_the_left_half(chatting):
+    app = _tab(_open(), "Analytics")
+    assert any("Index growth" in m.value for m in app.sidebar.markdown)
+    assert not app.sidebar.columns                 # charts stack, none side by side
+    assert not any('class="memex-title"' in m.value for m in app.sidebar.markdown)
+
+
+def test_chats_tab_holds_the_chats_and_filters(chatting):
+    app = _tab(_open(), "Chats")
+    assert _button(app, "New chat")
+    app.sidebar.multiselect(key="filter_extensions")          # raises if missing
+    assert not [b for b in app.sidebar.button if "Re-index" in b.label]
+
+
+def test_filters_still_apply_when_their_tab_is_closed(chatting):
+    app = _tab(_open(), "Chats")
+    app.sidebar.multiselect(key="filter_extensions").set_value([".md"]).run()
+    _tab(app, "Settings")
+    _ask(app, "one")
+    assert chatting.graph.stream.call_args.args[2].extensions == (".md",)
+    assert any("Filtering · .md" in m.value for m in app.markdown)
+
+
+# ── Starter tiles ──────────────────────────
+
+def _tiles(app):
+    return [b for b in app.button if (b.key or "").startswith("starter_")]
+
+
+def test_empty_chat_offers_the_six_tiles(chatting):
+    from ui.components import STARTER_QUESTIONS
+    assert [b.label for b in _tiles(_open())] == [q for _, q in STARTER_QUESTIONS]
+
+
+def test_a_tile_asks_its_question(chatting):
+    app = _open()
+    app.button(key="starter_0").click().run()
+    assert _conversation(app) == ["How many projects do I have?",
+                                  "Answer to How many projects do I have?"]
+
+
+def test_tiles_leave_once_the_chat_starts(chatting):
+    app = _open()
+    _ask(app, "one")
+    # AppTest keeps the drawing from before the answer's rerun; the browser
+    # clears it. A plain run shows what's left on screen.
+    assert not _tiles(app.run())
+
+
 def test_chat_survives_a_refresh(chatting):
     app = _open()
     _ask(app, "one")
@@ -216,7 +300,7 @@ def test_chat_survives_a_refresh(chatting):
 
 
 def test_new_chat_keeps_the_old_one_in_the_list(chatting):
-    app = _open()
+    app = _tab(_open(), "Chats")
     _ask(app, "one")
     _button(app, "New chat").click().run()
     assert _conversation(app) == []
@@ -227,7 +311,7 @@ def test_new_chat_keeps_the_old_one_in_the_list(chatting):
 
 
 def test_older_chats_stay_reachable(chatting):
-    app = _open()
+    app = _tab(_open(), "Chats")
     for n in range(8):
         _ask(app, f"question {n}")
         _button(app, "New chat").click().run()
@@ -236,7 +320,7 @@ def test_older_chats_stay_reachable(chatting):
 
 
 def test_delete_needs_confirming_and_is_permanent(chatting):
-    app = _open()
+    app = _tab(_open(), "Chats")
     _ask(app, "one")
     app.sidebar.button(key="confirm_delete_chat").click().run()
     assert not app.exception
@@ -319,6 +403,15 @@ def test_reindex_is_not_offered_while_running(slow_index):
     slow_index.release()
 
 
+def test_index_progress_is_watched_from_every_tab(slow_index):
+    """Its fragment is what reruns the page when reading ends, clearing the banner."""
+    app = _open()
+    with patch.object(st, "experimental_fragment", wraps=st.experimental_fragment) as fragment:
+        _tab(app, "Chats")
+    assert any(c.kwargs.get("run_every") for c in fragment.call_args_list)
+    slow_index.release()
+
+
 def test_second_tab_does_not_index_again(chatting):
     _open()
     _open()
@@ -391,13 +484,13 @@ def test_launch_passes_theme_flags():
 
 
 def test_appearance_switch_keeps_the_other_sidebar_choices(theme_home):
-    app = _open()
-    app.sidebar.radio(key="view").set_value("Analytics").run()
+    app = _tab(_open(), "Chats")
+    app.sidebar.multiselect(key="filter_extensions").set_value([".md"]).run()
+    _tab(app, "Settings")
     app.sidebar.radio(key="appearance").set_value("Dark").run()
     assert not app.exception
-    assert app.sidebar.radio(key="view").value == "Analytics"
-    assert app.session_state["view"] == "Analytics"
-    assert len(app.chat_input) == 0                  # still on the Analytics page
+    assert app.sidebar.radio(key="left_tab").value == "Settings"
+    assert app.session_state["filter_extensions"] == [".md"]
 
 
 def test_appearance_switch_never_mixes_modes(theme_home):

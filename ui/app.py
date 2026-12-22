@@ -33,6 +33,8 @@ from ui.components import (
     render_assistant_message,
     render_chat_list,
     render_filters,
+    filters_from_state,
+    render_filter_note,
     render_source_chips,
     render_source_chunks,
     render_empty_state,
@@ -157,10 +159,16 @@ def start_indexing(
 
 # ── Session state ────────────────────────────────────────────────────
 
-VIEWS = ("Chat", "Analytics")
+# The left half's tabs. Every new session opens on Settings.
+LEFT_TABS = ("Chats", "Analytics", "Settings")
+_FIRST_TAB = "Settings"
 
 # Widget keys of the sidebar search filters.
 _FILTER_KEYS = ("filter_extensions", "filter_folders", "filter_modified")
+
+# Sidebar choices that must outlive a run which doesn't draw them: the filters
+# (their tab may be closed) and the open tab (model setup draws no sidebar).
+_KEPT_KEYS = (*_FILTER_KEYS, "left_tab")
 
 
 def _index_started_before() -> bool:
@@ -174,7 +182,11 @@ def _index_started_before() -> bool:
 
 
 def _init_session():
-    defaults = dict(messages=[], indexing_done=False, setup_complete=False, launch_index_requested=False, show_model_setup=False)
+    # The open tab starts in session state rather than as the radio's `index`:
+    # a keyed widget with a non-first default whose value is also set through
+    # session state (as _KEPT_KEYS does) makes Streamlit print a warning.
+    defaults = dict(messages=[], indexing_done=False, setup_complete=False, launch_index_requested=False, show_model_setup=False,
+                    left_tab=_FIRST_TAB)
     for k, v in defaults.items():
         if k not in st.session_state:
             st.session_state[k] = v
@@ -189,10 +201,10 @@ def _init_session():
             st.session_state["launch_index_requested"] = _index_started_before()
 
     # Streamlit discards a widget's state on any run where the widget isn't
-    # drawn, so a trip to Analytics (which hides the filters) would silently
+    # drawn, so opening another tab (which hides the filters) would silently
     # reset them. Re-assigning each value detaches it from the widget and keeps
     # it across runs.
-    for key in _FILTER_KEYS:
+    for key in _KEPT_KEYS:
         if key in st.session_state:
             st.session_state[key] = st.session_state[key]
 
@@ -209,12 +221,21 @@ def _delete_chat(chats: ChatStore, chat_id: int) -> None:
     _open_chat(chats, None)
 
 
-# ── Sidebar ──────────────────────────────────────────────────────────
+# ── Left half ────────────────────────────────────────────────────────
+#
+# The left half of the window is Streamlit's sidebar, widened to half the
+# window by ui/styles.py. Three tabs pick what it shows; the chat in the right
+# half stays put whichever is open.
 
 def _render_index_panel(
-    manifest: Manifest, vector_store: VectorStore, indexer: BackgroundIndexer
+    manifest: Manifest, vector_store: VectorStore, indexer: BackgroundIndexer, show: bool
 ) -> None:
-    """Index stats that keep themselves up to date while files are being read."""
+    """
+    Index stats that keep themselves up to date while files are being read.
+
+    The fragment runs on every tab, drawn or not (`show`): it is what reruns the
+    page once reading ends, which clears the chat's indexing banner.
+    """
     was_running = indexer.progress.running
 
     # Streamlit holds these refreshes back while an answer is being written.
@@ -223,53 +244,38 @@ def _render_index_panel(
         progress = indexer.progress
         if was_running and not progress.running:
             st.rerun()      # finished: redraw the page once and stop refreshing
-        stats = manifest.stats()
-        stats["vector_chunks"] = vector_store.count()
-        render_index_status(stats, progress)
+        if show:
+            stats = manifest.stats()
+            stats["vector_chunks"] = vector_store.count()
+            render_index_status(stats, progress)
 
     with st.sidebar:
         _panel()
 
 
-def _render_sidebar(
+def _render_chats_tab(manifest: Manifest, chats: ChatStore) -> None:
+    """Saved chats, deleting the open one, and the search filters."""
+    render_chat_list(chats.chats(), st.session_state.chat_id,
+                     on_open=lambda chat_id: _open_chat(chats, chat_id))
+
+    chat_id = st.session_state.chat_id
+    if chat_id is not None:
+        with st.sidebar.popover("✕  Delete this chat", use_container_width=True):
+            st.markdown("This can't be undone.")
+            st.button("Delete", key="confirm_delete_chat", type="primary",
+                      on_click=_delete_chat, args=(chats, chat_id))
+
+    # The file count doubles as the facet cache key.
+    render_filters(manifest, manifest.stats().get("total_files", 0))
+
+
+def _render_settings_tab(
     manifest: Manifest,
     vector_store: VectorStore,
     chunker: Chunker,
     embedder: Embedder,
-    chats: ChatStore,
-    indexer: BackgroundIndexer,
-) -> RetrievalFilters:
-    """
-    Draw the sidebar; returns the retrieval filters the user has selected.
-
-    The chat list and search filters only make sense beside the chat, so the
-    Analytics view leaves them out and gets back inactive filters.
-    """
-    render_sidebar_header()
-
-    view = st.sidebar.radio(
-        "View", VIEWS, horizontal=True, key="view", label_visibility="collapsed",
-    )
-
-    if view == "Chat":
-        render_chat_list(chats.chats(), st.session_state.chat_id,
-                         on_open=lambda chat_id: _open_chat(chats, chat_id))
-
-    # Change models button at top
-    if st.sidebar.button("⚙  Change models"):
-        st.session_state["show_model_setup"] = True
-        st.session_state["launch_index_requested"] = False
-        st.session_state["llm_selected"] = False
-        st.session_state["embedding_selected"] = False
-        # Force re-indexing after a model switch — otherwise this session's
-        # `indexing_done` flag stays True and start_indexing never runs with the
-        # newly selected embedder.
-        st.session_state["indexing_done"] = False
-        st.rerun()
-
-    st.sidebar.markdown("<br/>", unsafe_allow_html=True)
-
-    # Active models
+) -> None:
+    """Models, actions and appearance (the index panel is drawn by the caller)."""
     llm_model, embed_model = get_selected_models()
     st.sidebar.markdown(
         f"""
@@ -286,18 +292,26 @@ def _render_sidebar(
         unsafe_allow_html=True,
     )
 
-    # Index stats
-    stats = manifest.stats()
-    if ui_cfg.get("show_index_status", True):
-        _render_index_panel(manifest, vector_store, indexer)
+    if st.sidebar.button("⚙  Change models"):
+        st.session_state["show_model_setup"] = True
+        st.session_state["launch_index_requested"] = False
+        st.session_state["llm_selected"] = False
+        st.session_state["embedding_selected"] = False
+        # Force re-indexing after a model switch — otherwise this session's
+        # `indexing_done` flag stays True and start_indexing never runs with the
+        # newly selected embedder.
+        st.session_state["indexing_done"] = False
+        st.rerun()
 
-    # Retrieval filters — file count doubles as the facet cache key
-    filters = (
-        render_filters(manifest, stats.get("total_files", 0))
-        if view == "Chat" else RetrievalFilters()
-    )
 
-    # Actions
+def _render_actions(
+    manifest: Manifest,
+    vector_store: VectorStore,
+    chunker: Chunker,
+    embedder: Embedder,
+    indexer: BackgroundIndexer,
+) -> None:
+    """Re-index, health check and the appearance switch (Settings, under the index)."""
     st.sidebar.markdown(
         '<div class="memex-section">Actions</div>',
         unsafe_allow_html=True,
@@ -323,14 +337,41 @@ def _render_sidebar(
         else:
             st.sidebar.warning(f"{rpt['orphaned_files']} orphaned file(s)")
 
-    chat_id = st.session_state.chat_id
-    if view == "Chat" and chat_id is not None:
-        with st.sidebar.popover("✕  Delete this chat", use_container_width=True):
-            st.markdown("This can't be undone.")
-            st.button("Delete", key="confirm_delete_chat", type="primary",
-                      on_click=_delete_chat, args=(chats, chat_id))
-
     render_appearance_switch()
+
+
+def _render_left_half(
+    manifest: Manifest,
+    vector_store: VectorStore,
+    chunker: Chunker,
+    embedder: Embedder,
+    chats: ChatStore,
+    indexer: BackgroundIndexer,
+) -> None:
+    """Logo, the tab bar, the open tab's contents, and the footnote."""
+    render_sidebar_header()
+
+    # The marker lets ui/styles.py draw this radio as a tab bar.
+    with st.sidebar.container():
+        st.markdown('<span class="memex-tabs"></span>', unsafe_allow_html=True)
+        tab = st.radio(
+            "Left half", LEFT_TABS, horizontal=True,
+            key="left_tab", label_visibility="collapsed",
+        )
+
+    if tab == "Chats":
+        _render_chats_tab(manifest, chats)
+    elif tab == "Settings":
+        _render_settings_tab(manifest, vector_store, chunker, embedder)
+
+    if ui_cfg.get("show_index_status", True):
+        _render_index_panel(manifest, vector_store, indexer, show=tab == "Settings")
+
+    if tab == "Settings":
+        _render_actions(manifest, vector_store, chunker, embedder, indexer)
+    elif tab == "Analytics":
+        with st.sidebar:
+            render_analytics(manifest, vector_store)
 
     # Footer reflects the active answer backend so the "local" claim stays honest.
     provider = os.getenv("LLM_PROVIDER", "ollama").lower()
@@ -343,8 +384,6 @@ def _render_sidebar(
         f'<div class="memex-footnote">{footer}</div>',
         unsafe_allow_html=True,
     )
-
-    return filters
 
 
 # ── Chat ─────────────────────────────────────────────────────────────
@@ -413,6 +452,9 @@ def _render_chat(
                 render_assistant_message(msg["response"], key=f"msg{number}")
                 if show_chunks and msg["response"].chunks:
                     render_source_chunks(msg["response"].chunks)
+
+    # The filters' own note sits on the Chats tab, which may be closed.
+    render_filter_note(filters)
 
     if st.session_state.chat_unsaved:
         st.warning("The last answer couldn't be saved. It will be gone after a refresh.")
@@ -547,26 +589,11 @@ def main():
         saved = chats.chats()
         _open_chat(chats, saved[0].id if saved else None)
 
-    filters = _render_sidebar(manifest, vector_store, chunker, embedder, chats, indexer)
+    _render_left_half(manifest, vector_store, chunker, embedder, chats, indexer)
 
-    if st.session_state.get("view") == "Analytics":
-        render_analytics(manifest, vector_store)
-        return
-
-    # Page header
-    st.markdown(
-        f"""
-        <div class="memex-header">
-            <div class="memex-mark">{BRAIN_IMG}</div>
-            <div class="memex-title">Memex</div>
-            <div class="memex-subtitle">
-                Your personal knowledge base · ask anything about your files
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
+    # The chat beside it, on every tab. Its filters are read from state because
+    # their widgets are only drawn while the Chats tab is open.
+    filters = filters_from_state(st.session_state)
     _render_chat(graph, manifest, chats, indexer, filters, llm_model)
 
 

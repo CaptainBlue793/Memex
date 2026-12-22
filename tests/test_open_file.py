@@ -52,3 +52,8 @@ def test_windows_reveal_keeps_spaces_and_commas_in_one_path(monkeypatch, tmp_pat
     monkeypatch.setattr(module.subprocess, "Popen", lambda cmd, **kw: commands.append(cmd))
     module._reveal(tmp_path / "a, b c.py")
     assert commands[0].endswith(f'/select,"{tmp_path / "a, b c.py"}"')
+
+
+def test_a_folder_opens(launched, tmp_path):
+    assert open_file(str(tmp_path)) is True
+    assert launched == [("open", tmp_path)]

@@ -54,6 +54,14 @@ _FILLER = _FILE_WORDS | set(
     "is are was were in on at of for to i please now again "
     "called named saved stored located kept computer pc laptop machine".split()
 )
+# Names one thing goes by: a résumé is often saved as a CV ("résumé" is
+# already "resume" once accents are folded).
+_ALIASES: dict[str, tuple[str, ...]] = {
+    "resume": ("resume", "cv"),
+    "cv": ("cv", "resume"),
+}
+_CURRICULUM_VITAE_RE = re.compile(r"\bcurriculum\s+vitae\b", re.I)
+
 # "the document about X" asks for contents, which is retrieval's job.
 _TOPIC_RE = re.compile(
     r"\b(?:about|mention(?:s|ing)?|contain(?:s|ing)?|says?|describ(?:es|ing)|where|which|with)\b",
@@ -116,7 +124,7 @@ def parse_file_request(query: str) -> FileRequest | None:
     else:
         return None
 
-    words = re.findall(r"[^\W_]+", _fold(rest).casefold())
+    words = re.findall(r"[^\W_]+", _CURRICULUM_VITAE_RE.sub("cv", _fold(rest)).casefold())
     called = bool(_CALLED_RE.search(rest))
     explicit = bool(called or _FILE_NAME_RE.search(rest) or _FILE_WORDS & set(words))
     if not (explicit or saved or (where and "my" in words)):
@@ -168,15 +176,20 @@ def _score(path: str, terms: tuple[str, ...]) -> int:
     name = _Name(PurePath(path).name)
     if len(terms) > 1 and name.starts_word("".join(terms)):
         return 2 * len(terms)                   # "passport scan" → passportscan.pdf
-    scores = {term: name.score(term) for term in terms}
+    scores = {term: _alias_score(name, term) for term in terms}
     if not any(scores.values()):
         return 0
     missing = [term for term, score in scores.items() if not score]
     if missing:
         folders = [_Name(part) for part in PurePath(path).parent.parts]
-        if not all(any(folder.score(term) for folder in folders) for term in missing):
+        if not all(any(_alias_score(folder, term) for folder in folders) for term in missing):
             return 0
     return sum(scores.values())
+
+
+def _alias_score(name: "_Name", term: str) -> int:
+    """name.score(term), also trying the other names the same thing goes by."""
+    return max(name.score(alias) for alias in _ALIASES.get(term, (term,)))
 
 
 def _exact_matches(text: str, paths: list[str]) -> list[str]:

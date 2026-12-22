@@ -10,7 +10,7 @@ import math
 import re
 import shutil
 import streamlit as st
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -398,12 +398,43 @@ def _facets(_manifest: Manifest, index_size: int) -> tuple[list, list]:
     return _manifest.distinct_extensions(), _manifest.distinct_folders()
 
 
-def render_filters(manifest: Manifest, total_files: int) -> RetrievalFilters:
+def filters_from_state(
+    state: Mapping[str, object], today: date | None = None
+) -> RetrievalFilters:
+    """
+    The filters to apply to the next question, read from the filter widgets'
+    keys in session state. Read from state, not from the widgets, because the
+    widgets sit on the Chats tab and the chat beside them must stay filtered
+    while another tab is open. A missing key means that filter isn't set.
+    """
+    modified_after = None
+    days = _DATE_PRESETS.get(str(state.get("filter_modified", "Any time")))
+    if days is not None:
+        cutoff = (today or date.today()) - timedelta(days=days)
+        # Compare against local midnight — RetrievalFilters holds a POSIX mtime.
+        modified_after = datetime.combine(cutoff, time.min).timestamp()
+
+    return RetrievalFilters(
+        extensions=tuple(state.get("filter_extensions") or ()),
+        folders=tuple(state.get("filter_folders") or ()),
+        modified_after=modified_after,
+    )
+
+
+def render_filter_note(filters: RetrievalFilters) -> None:
+    """One line saying the search is narrowed, drawn where it's called."""
+    if filters.active:
+        st.markdown(
+            f'<div class="memex-filter-active">Filtering · {html.escape(filters.describe())}</div>',
+            unsafe_allow_html=True,
+        )
+
+
+def render_filters(manifest: Manifest, total_files: int) -> None:
     """
     Sidebar controls that narrow what retrieval is allowed to look at.
 
-    Returns the filters to apply to the next query — a default (inactive)
-    RetrievalFilters when nothing is selected.
+    Only draws them: what they select is read back with filters_from_state.
     """
     st.sidebar.markdown(
         '<div class="memex-section">Search filters</div>',
@@ -412,7 +443,7 @@ def render_filters(manifest: Manifest, total_files: int) -> RetrievalFilters:
 
     extensions, folders = _facets(manifest, total_files)
 
-    ext_choice = st.sidebar.multiselect(
+    st.sidebar.multiselect(
         "File type",
         options=[ext for ext, _ in extensions],
         format_func=lambda e: f"{e}  ({dict(extensions)[e]:,})",
@@ -420,7 +451,7 @@ def render_filters(manifest: Manifest, total_files: int) -> RetrievalFilters:
         key="filter_extensions",
     )
 
-    folder_choice = st.sidebar.multiselect(
+    st.sidebar.multiselect(
         "Folder",
         options=[folder for folder, _ in folders],
         # Full paths are far too long for the sidebar; the value keeps the full
@@ -430,53 +461,41 @@ def render_filters(manifest: Manifest, total_files: int) -> RetrievalFilters:
         key="filter_folders",
     )
 
-    preset = st.sidebar.selectbox(
+    st.sidebar.selectbox(
         "Modified",
         options=list(_DATE_PRESETS),
         key="filter_modified",
     )
 
-    modified_after = None
-    days = _DATE_PRESETS[preset]
-    if days is not None:
-        cutoff = date.today() - timedelta(days=days)
-        # Compare against local midnight — RetrievalFilters holds a POSIX mtime.
-        modified_after = datetime.combine(cutoff, time.min).timestamp()
-
-    filters = RetrievalFilters(
-        extensions=tuple(ext_choice),
-        folders=tuple(folder_choice),
-        modified_after=modified_after,
-    )
-
-    if filters.active:
-        st.sidebar.markdown(
-            f'<div class="memex-filter-active">Filtering · {filters.describe()}</div>',
-            unsafe_allow_html=True,
-        )
-
-    return filters
+    with st.sidebar:
+        render_filter_note(filters_from_state(st.session_state))
 
 
 # ── Empty state ────────────────────────────
 
-# Openers offered on a fresh session. Deliberately broad — the index covers the
-# whole user profile, so these work without knowing what's in it.
-STARTER_QUESTIONS = (
-    "What have I been working on lately?",
-    "Which projects live on this machine?",
-    "Summarise my notes on machine learning",
+# The six questions people tend to ask first when they try a system like this,
+# as (kind, question). Each has an answer that works on anyone's files: see
+# agents/router.py (projects, recent work, file types, counts), the file
+# finder (Find) and the help reply. Two rows of three.
+STARTER_QUESTIONS: tuple[tuple[str, str], ...] = (
+    ("Projects",   "How many projects do I have?"),
+    ("Recent",     "What have I been working on lately?"),
+    ("File types", "What kinds of files do I have?"),
+    ("Count",      "How many PDFs do I have?"),
+    ("Find",       "Where is my resume file?"),
+    ("Help",       "What can you do?"),
 )
+_TILES_PER_ROW = 3
 
 
 def render_empty_state() -> None:
     """
-    First-run hero plus one-click openers.
+    Title plus six one-click starter tiles.
 
-    A starter button parks its text in `pending_query`; the chat loop picks that
-    up on the rerun and answers it as if it had been typed. `st.chat_input`
-    can't be written to programmatically, so the value has to travel via
-    session state rather than being pushed into the box.
+    A tile parks its question in `pending_query`; the chat loop picks that up
+    on the rerun and answers it as if it had been typed. `st.chat_input` can't
+    be written to programmatically, so the value has to travel via session
+    state rather than being pushed into the box.
     """
     st.markdown(
         """
@@ -487,18 +506,18 @@ def render_empty_state() -> None:
                 Your entire knowledge base is one question away.
             </div>
         </div>
-        <div class="memex-empty-label">Try asking</div>
         """,
         unsafe_allow_html=True,
     )
 
-    # Keep the openers off the full page width — three buttons spread across
-    # 1160px read as a toolbar rather than as suggestions.
-    _, middle, _ = st.columns([1, 6, 1])
-    with middle:
-        for col, question in zip(st.columns(len(STARTER_QUESTIONS)), STARTER_QUESTIONS):
+    for row in range(0, len(STARTER_QUESTIONS), _TILES_PER_ROW):
+        for i, col in enumerate(st.columns(_TILES_PER_ROW), start=row):
+            kind, question = STARTER_QUESTIONS[i]
             with col:
-                if col.button(question, key=f"starter_{question}", use_container_width=True):
+                # styles.py turns the column holding this label into the tile.
+                st.markdown(f'<div class="memex-tile-kind">{kind}</div>',
+                            unsafe_allow_html=True)
+                if st.button(question, key=f"starter_{i}", use_container_width=True):
                     st.session_state["pending_query"] = question
                     st.rerun()
 
@@ -508,7 +527,7 @@ def render_empty_state() -> None:
 def render_indexing_banner() -> None:
     st.info(
         "Memex is still reading your files, newest first. You can ask questions now, "
-        "but answers may miss files it hasn't reached yet. Progress is in the sidebar.",
+        "but answers may miss files it hasn't reached yet. Progress is in Settings.",
         icon="⏳",
     )
 

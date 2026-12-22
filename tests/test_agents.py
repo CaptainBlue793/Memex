@@ -18,13 +18,15 @@ from agents.query_agent import (
     _FILTER_POOL_FACTOR,
     _apply_post_filters,
 )
-from agents.file_finder import FileFinder
+from agents.file_finder import FileFinder, parse_file_request
 from agents.reranker import ReRanker
 from agents.summarizer import Summarizer, SummarizerResponse
 from agents.graph import MemexGraph
+from agents.overview import OverviewResponder
 from agents.router import (
     QueryIntent,
     classify_intent,
+    parse_file_type,
     MetaResponder,
     ChitchatResponder,
 )
@@ -299,6 +301,7 @@ class TestMemexGraph:
         manifest.init()
         manifest.upsert_file("/docs/memex.md", "h", 60, ".md", 1)
         manifest.upsert_file("/photos/passport_scan.jpg", "h", 60, ".jpg", 0)
+        manifest.upsert_file(str(Path("/code/app/pyproject.toml")), "h", 1, ".toml", 1)
 
         graph = MemexGraph.__new__(MemexGraph)
         graph._query_agent = QueryAgent(embedder, vector_store, manifest)
@@ -321,6 +324,7 @@ class TestMemexGraph:
         graph._meta_responder = MetaResponder(manifest, vector_store)
         graph._chitchat_responder = ChitchatResponder()
         graph._file_finder = FileFinder(manifest)
+        graph._overview = OverviewResponder(manifest, ["/"], has_git=lambda d: False)
         graph._graph = graph._build_graph()
 
         return graph
@@ -430,6 +434,24 @@ class TestMemexGraph:
         assert lines
         assert not [line for line in lines if "zebra" in line]
 
+    def test_graph_stream_projects(self, graph):
+        text = "".join(graph.stream("How many projects do I have?"))
+        assert "**1 project**" in text
+        assert graph.last_intent == "projects" and graph.last_files == [str(Path("/code/app"))]
+        graph._summarizer.answer_stream.assert_not_called()
+
+    def test_graph_stream_recent(self, graph):
+        "".join(graph.stream("what have I been working on lately?"))
+        assert graph.last_intent == "recent"
+        graph._summarizer.answer_stream.assert_not_called()
+
+    def test_graph_run_projects(self, graph):
+        assert "project" in graph.run("list my projects").text
+        graph._summarizer.answer.assert_not_called()
+
+    def test_graph_stream_counts_a_type(self, graph):
+        assert "**1** image" in "".join(graph.stream("how many images do I have?"))
+
     def test_graph_chitchat_query(self, graph):
         response = graph.run("hi")
         assert isinstance(response, SummarizerResponse)
@@ -535,6 +557,63 @@ class TestRouter:
     def test_chitchat_intent(self, q):
         assert classify_intent(q) == QueryIntent.CHITCHAT
 
+    @pytest.mark.parametrize("q", [
+        "How many projects do I have?", "HOW MANY PROJECTS DO I HAVE", "how many projects are there",
+        "what projects do I have", "which projects do I have?", "list my projects",
+        "show me my projects", "which projects are on this computer?",
+        "what projects are on my machine", "which projects live on this machine?",
+    ])
+    def test_projects_intent(self, q):
+        assert classify_intent(q) == QueryIntent.PROJECTS
+
+    @pytest.mark.parametrize("q", [
+        "What have I been working on lately?", "what have i been working on",
+        "what did I work on recently?", "what am I working on?", "show me my recent files",
+        "show my latest files", "what files did I change recently?", "recent files",
+    ])
+    def test_recent_intent(self, q):
+        assert classify_intent(q) == QueryIntent.RECENT
+
+    @pytest.mark.parametrize("q", [
+        "How many PDFs do I have?", "how many photos do I have", "how many pictures do I have",
+        "how many images have you indexed?", "how many python files do I have?",
+        "how many word documents do I have?", "how many .csv files are there?",
+    ])
+    def test_counting_a_type_is_meta(self, q):
+        assert classify_intent(q) == QueryIntent.META
+
+    @pytest.mark.parametrize("q", [
+        "what have I been working on in the thesis repo?", "what did I work on for the client?",
+        "how many projects does the EU fund?", "which projects use pytorch?", "list my project ideas",
+        "how many images do I need for training?", "how many PDFs did the client send?",
+    ])
+    def test_look_alikes_stay_content(self, q):
+        assert classify_intent(q) == QueryIntent.CONTENT
+
+    @pytest.mark.parametrize("q, plural, exts", [
+        ("How many PDFs do I have?", "PDF files", {".pdf"}),
+        ("how many word documents do I have?", "Word documents", {".docx"}),
+        ("how many spreadsheets do I have?", "spreadsheets", {".xlsx", ".xlsm", ".csv"}),
+        ("how many .csv files are there?", "`.csv` files", {".csv"}),
+        ("how many python files do I have?", "Python files", {".py"}),
+    ])
+    def test_file_type_asked_for(self, q, plural, exts):
+        t = parse_file_type(q)
+        assert t.plural == plural and t.extensions == exts
+
+    def test_photos_are_images(self):
+        assert ".jpg" in parse_file_type("how many photos do I have").extensions
+
+    def test_no_file_type_for_all_files(self):
+        assert parse_file_type("how many files do you have?") is None
+
+    def test_every_tile_reaches_its_answer(self):
+        from ui.components import STARTER_QUESTIONS
+        intents = [classify_intent(q) for _, q in STARTER_QUESTIONS]
+        assert intents == [QueryIntent.PROJECTS, QueryIntent.RECENT, QueryIntent.META,
+                           QueryIntent.META, QueryIntent.CONTENT, QueryIntent.CHITCHAT]
+        assert parse_file_request(STARTER_QUESTIONS[4][1]).explicit
+
     def test_meta_responder_reports_counts(self, tmp_path):
         m = Manifest(db_path=tmp_path / "m.db")
         m.init()
@@ -545,12 +624,99 @@ class TestRouter:
         assert "2" in resp.text
         assert resp.sources == []
 
+    @staticmethod
+    def _meta(tmp_path, files):
+        m = Manifest(db_path=tmp_path / "m.db")
+        m.init()
+        for path, chunks in files:
+            m.upsert_file(str(Path(path)), "h", 1, Path(path).suffix, chunks)
+        return MetaResponder(m, MagicMock(spec=VectorStore))
+
+    def test_counts_the_type_asked_for(self, tmp_path):
+        r = self._meta(tmp_path, [("/d/a.pdf", 1), ("/d/b.pdf", 2), ("/d/c.md", 1)]).answer(
+            "How many PDFs do I have?")
+        assert r.text == "You have **2** PDF files. All of them are in `d`."
+
+    def test_photos_without_text_are_counted(self, tmp_path):
+        r = self._meta(tmp_path, [("/p/a.jpg", 0), ("/p/b.png", 0)]).answer(
+            "how many photos do I have")
+        assert "**2** images" in r.text
+
+    def test_most_common_folders_are_named(self, tmp_path):
+        files = [(f"/x/{i}.pdf", 1) for i in range(3)] + [(f"/y/{i}.pdf", 1) for i in range(2)] \
+              + [("/z/0.pdf", 1), ("/w/0.pdf", 1)]
+        r = self._meta(tmp_path, files).answer("how many pdfs do I have?")
+        assert "Most are in `x` (3), `y` (2)" in r.text
+
+    def test_none_of_that_type(self, tmp_path):
+        r = self._meta(tmp_path, [("/d/a.md", 1)]).answer("how many PDFs do I have?")
+        assert r.text == "You have no PDF files in the index."
+
+    def test_type_count_respects_filters(self, tmp_path):
+        r = self._meta(tmp_path, [("/d/a.pdf", 1), ("/e/b.pdf", 1)]).answer(
+            "how many PDFs do I have?", RetrievalFilters(folders=(str(Path("/d")),)))
+        assert "**1** PDF file" in r.text and "Only files in the current filter" in r.text
+
+    @pytest.mark.parametrize("q", ["What changed?", "What did I change?", "What did I do?",
+                                   "What did I edit?"])
+    def test_short_follow_ups_stay_content(self, q):
+        assert classify_intent(q) == QueryIntent.CONTENT
+
+    @pytest.mark.parametrize("q", ["what changed lately?", "what did I do this week?",
+                                   "what did I do yesterday", "what did I edit recently?"])
+    def test_a_time_word_makes_them_recent(self, q):
+        assert classify_intent(q) == QueryIntent.RECENT
+
+    @pytest.mark.parametrize("q", ["what are my projects?", "list projects", "show projects",
+                                   "how many projects do I have on this computer?",
+                                   "do I have any projects?"])
+    def test_more_projects_phrasings(self, q):
+        assert classify_intent(q) == QueryIntent.PROJECTS
+
+    @pytest.mark.parametrize("q", ["what have I worked on lately", "what was I working on",
+                                   "what files have I changed recently", "what files changed recently",
+                                   "what are my recent files", "what have I been working on this month"])
+    def test_more_recent_phrasings(self, q):
+        assert classify_intent(q) == QueryIntent.RECENT
+
+    @pytest.mark.parametrize("q, plural, exts", [
+        ("how many .png files do I have", "`.png` files", {".png"}),
+        ("how many png files do I have", "`.png` files", {".png"}),
+        ("how many jpgs do I have", "`.jpg` files", {".jpg"}),
+        ("how many json files are there", "`.json` files", {".json"}),
+        ("how many slides do I have", "presentations", {".pptx"}),
+    ])
+    def test_extensions_and_slides_are_counted(self, q, plural, exts):
+        assert classify_intent(q) == QueryIntent.META
+        t = parse_file_type(q)
+        assert t.plural == plural and t.extensions == exts
+
+    def test_file_types_include_files_without_text(self, tmp_path):
+        r = self._meta(tmp_path, [("/d/a.md", 1), ("/d/b.md", 1), ("/p/x.jpg", 0),
+                                  ("/p/y.jpg", 0), ("/p/z.jpg", 0)]).answer(
+            "What kinds of files do I have?")
+        assert "**5 files**" in r.text and ".jpg (3)" in r.text and ".md (2)" in r.text
+
+    def test_file_types_say_how_many_more(self, tmp_path):
+        r = self._meta(tmp_path, [(f"/d/f{i}.x{i}", 1) for i in range(12)]).answer(
+            "What kinds of files do I have?")
+        assert "and 2 more types" in r.text
+
     def test_meta_responder_empty_index(self, tmp_path):
         m = Manifest(db_path=tmp_path / "m.db")
         m.init()
         vs = MagicMock(spec=VectorStore)
         resp = MetaResponder(m, vs).answer("how many files?")
         assert "haven't indexed" in resp.text.lower()
+
+    def test_replies_name_no_ones_projects(self):
+        for reply in (ChitchatResponder._CAPABILITY_REPLY, ChitchatResponder._GREETING_REPLY,
+                      ChitchatResponder._THANKS_REPLY):
+            assert "FrameSmith" not in reply and "ArxivLens" not in reply
+
+    def test_help_reply_has_no_angle_brackets(self):
+        """Markdown reads "<a topic>" as an HTML tag and drops it from the answer."""
+        assert "<" not in ChitchatResponder._CAPABILITY_REPLY
 
     def test_chitchat_responder_capability(self):
         resp = ChitchatResponder().answer("what can you do?")

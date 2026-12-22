@@ -326,19 +326,12 @@ def _format_seconds(value: float | None) -> str:
 
 
 def render_analytics(manifest: Manifest, vector_store: VectorStore) -> None:
-    """Draw the Analytics page."""
-    st.markdown(
-        """
-        <div class="memex-header">
-            <div class="memex-title">Analytics</div>
-            <div class="memex-subtitle">
-                How big the index is, how fast answers come back, and how well retrieval ranks
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    """
+    Draw the Analytics tab where it's called (the left half of the window).
 
+    Half a window is too narrow for charts side by side, so every chart takes
+    the full width, one under another. The tab's name is its heading.
+    """
     stats = manifest.stats()
     queries = query_frame(manifest.query_log())
     latency = latency_summary(queries)
@@ -363,19 +356,16 @@ def render_analytics(manifest: Manifest, vector_store: VectorStore) -> None:
     _section("Index growth", "Searchable chunks by the day each file was first indexed.")
     growth = growth_frame(manifest.index_growth())
     composition = composition_frame(manifest.index_composition())
-    left, right = st.columns([3, 2], gap="large")
-    with left:
-        _chart_title("Total chunks")
-        if growth.empty:
-            _empty("Nothing indexed yet")
-        else:
-            st.altair_chart(_growth_chart(growth), use_container_width=True, theme=None)
-    with right:
-        _chart_title("Chunks by file type")
-        if composition.empty:
-            _empty("Nothing indexed yet")
-        else:
-            st.altair_chart(_composition_chart(composition), use_container_width=True, theme=None)
+    _chart_title("Total chunks")
+    if growth.empty:
+        _empty("Nothing indexed yet")
+    else:
+        st.altair_chart(_growth_chart(growth), use_container_width=True, theme=None)
+    _chart_title("Chunks by file type")
+    if composition.empty:
+        _empty("Nothing indexed yet")
+    else:
+        st.altair_chart(_composition_chart(composition), use_container_width=True, theme=None)
 
     runs = pd.DataFrame(manifest.index_runs(limit=20))
     with st.expander("Index data"):
@@ -395,30 +385,27 @@ def render_analytics(manifest: Manifest, vector_store: VectorStore) -> None:
         "and to the finished answer.",
     )
     if len(queries) < 2:
-        _empty("Ask a couple of questions in Chat and their timings appear here")
+        _empty("Ask a couple of questions in the chat and their timings appear here")
     else:
         st.altair_chart(_latency_chart(queries), use_container_width=True, theme=None)
 
     # ── Quality ──
     _section(
         "Retrieval quality",
-        "Left: offline scores from <code>python eval/run_eval.py</code> against the golden "
-        "question set — the real measure. Right: the re-ranker's confidence in its best "
+        "First: offline scores from <code>python eval/run_eval.py</code> against the golden "
+        "question set — the real measure. Then: the re-ranker's confidence in its best "
         "chunk for each live question — a proxy, since live questions have no answer key.",
     )
-    left, right = st.columns(2, gap="large")
-    with left:
-        _chart_title("Eval runs")
-        if evals.empty:
-            _empty("No eval runs saved yet — run <code>python eval/run_eval.py</code>")
-        else:
-            st.altair_chart(_eval_chart(evals), use_container_width=True, theme=None)
-    with right:
-        _chart_title("Best-match score per question")
-        if queries["top_score"].dropna().empty:
-            _empty("Ask a question in Chat to start this chart")
-        else:
-            st.altair_chart(_score_chart(queries), use_container_width=True, theme=None)
+    _chart_title("Eval runs")
+    if evals.empty:
+        _empty("No eval runs saved yet — run <code>python eval/run_eval.py</code>")
+    else:
+        st.altair_chart(_eval_chart(evals), use_container_width=True, theme=None)
+    _chart_title("Best-match score per question")
+    if queries["top_score"].dropna().empty:
+        _empty("Ask a question in the chat to start this chart")
+    else:
+        st.altair_chart(_score_chart(queries), use_container_width=True, theme=None)
 
     with st.expander("Query and eval data"):
         if not queries.empty:

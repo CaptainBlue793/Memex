@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS index_runs (
 CREATE TABLE IF NOT EXISTS query_log (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     asked_at        TEXT    NOT NULL,           -- ISO-8601 UTC timestamp
-    intent          TEXT    NOT NULL,           -- content | files | meta | chitchat
+    intent          TEXT    NOT NULL,           -- content | files | meta | chitchat | projects | recent
     latency_s       REAL    NOT NULL,           -- question → last token
     first_token_s   REAL,                       -- question → first token (NULL if nothing streamed)
     retrieval_s     REAL,                       -- retrieve + re-rank (NULL for meta/chitchat)

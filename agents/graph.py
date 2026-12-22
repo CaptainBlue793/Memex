@@ -13,6 +13,7 @@ from typing import TypedDict, cast
 from langgraph.graph import StateGraph, END
 
 from agents.file_finder import FileFinder
+from agents.overview import OverviewResponder
 from agents.query_agent import QueryAgent, RetrievalFilters, RetrievedChunk
 from agents.reranker import ReRanker
 from agents.search import find_passages
@@ -77,11 +78,20 @@ def _meta_node(state: MemexState, meta: MetaResponder) -> dict:
     """Answer a question about the index itself (file counts, last run, types)."""
     log.info("Graph — node: meta")
     try:
-        return {"response": meta.answer(state["query"])}
+        return {"response": meta.answer(state["query"], state.get("filters"))}
     except Exception as e:
         log.error(f"Meta node failed: {e}")
         return {"response": SummarizerResponse(
             text=f"I couldn't read the index stats: {e}", sources=[])}
+
+
+def _overview_node(state: MemexState, overview: OverviewResponder) -> dict:
+    """Answer "how many projects" / "what changed lately" from the whole index."""
+    log.info("Graph — node: overview")
+    filters = state.get("filters")
+    if state.get("intent") == QueryIntent.PROJECTS.value:
+        return {"response": overview.projects(filters)}
+    return {"response": overview.recent(filters)}
 
 
 def _chitchat_node(state: MemexState, chitchat: ChitchatResponder) -> dict:
@@ -97,6 +107,8 @@ def _select_branch(state: MemexState) -> str:
         return "meta"
     if intent == QueryIntent.CHITCHAT.value:
         return "chitchat"
+    if intent in (QueryIntent.PROJECTS.value, QueryIntent.RECENT.value):
+        return "overview"
     return "find_files"
 
 
@@ -185,6 +197,9 @@ class MemexGraph:
         self._chitchat_responder = ChitchatResponder()
         # Finding files by name reads the manifest, so it's off without one.
         self._file_finder = FileFinder(manifest) if manifest is not None else None
+        # So do the projects and recent-work answers; without one, those
+        # questions fall back to retrieval like meta ones.
+        self._overview = OverviewResponder(manifest) if manifest is not None else None
 
         # Populated by stream() so the UI can render sources after the tokens
         # and log the query for the Analytics page.
@@ -205,6 +220,7 @@ class MemexGraph:
             [START] → route ──┬─(content)→ find_files ─(no match)→ search → summarize → [END]
                               │                    └───(match)─────────────────→ [END]
                               ├─(meta)────→ meta ──────────────────────────────→ [END]
+                              ├─(projects, recent)→ overview ──────────────────→ [END]
                               └─(chitchat)→ chitchat ──────────────────────────→ [END]
         """
         builder = StateGraph(MemexState)
@@ -221,6 +237,12 @@ class MemexGraph:
             builder.add_node(
                 "meta",
                 lambda state: _meta_node(cast(MemexState, state), meta_responder),
+            )
+        if self._overview is not None:
+            overview = self._overview
+            builder.add_node(
+                "overview",
+                lambda state: _overview_node(cast(MemexState, state), overview),
             )
         builder.add_node(
             "chitchat",
@@ -251,6 +273,7 @@ class MemexGraph:
         # invariant path_map type LangGraph's add_conditional_edges expects.
         branch_map: dict[Hashable, str] = {"find_files": "find_files", "chitchat": "chitchat"}
         branch_map["meta"] = "meta" if self._meta_responder is not None else "search"
+        branch_map["overview"] = "overview" if self._overview is not None else "search"
         builder.add_conditional_edges("route", _select_branch, branch_map)
 
         # A matching file name is the whole answer; otherwise look inside files.
@@ -267,6 +290,8 @@ class MemexGraph:
         # Non-RAG branches terminate immediately
         if self._meta_responder is not None:
             builder.add_edge("meta", END)
+        if self._overview is not None:
+            builder.add_edge("overview", END)
         builder.add_edge("chitchat", END)
 
         return builder.compile()
@@ -358,16 +383,18 @@ class MemexGraph:
         """
         Answer a query, yielding tokens as they are generated.
 
-        Routes exactly like run() (meta / chitchat / content), but for content
-        queries it uses `history` for follow-up rewriting + conversational
-        answers, and streams the answer token-by-token. After the generator is
-        exhausted, `last_chunks` / `last_sources` hold the sources to display.
+        Routes exactly like run() (meta / projects / recent / chitchat /
+        content), but for content queries it uses `history` for follow-up
+        rewriting + conversational answers, and streams the answer token-by-token.
+        After the generator is exhausted, `last_chunks` / `last_sources` hold the
+        sources to display.
 
-        `filters` narrows retrieval to a subset of the index (file type, folder,
-        modified date); it only affects the content path, since meta and chitchat
-        never retrieve.
+        `filters` narrows what's looked at to a subset of the index (file type,
+        folder, modified date): the passages retrieved, the files found by name,
+        a count of one file type, and the projects and recent-work answers.
 
-        Meta and chitchat replies are short and canned, so they're yielded whole.
+        Meta, overview and chitchat replies are built in one go, so they're
+        yielded whole.
         """
         history = history or []
         self._last_chunks = []
@@ -385,8 +412,16 @@ class MemexGraph:
         log.info(f"MemexGraph.stream — intent={intent.value}")
 
         if intent == QueryIntent.META and self._meta_responder is not None:
-            response = self._meta_responder.answer(query)
+            response = self._meta_responder.answer(query, filters)
             self._last_chunks, self._last_sources = response.chunks, response.sources
+            yield response.text
+            return
+
+        if intent in (QueryIntent.PROJECTS, QueryIntent.RECENT) and self._overview is not None:
+            answer = (self._overview.projects if intent == QueryIntent.PROJECTS
+                      else self._overview.recent)
+            response = answer(filters)
+            self._last_sources, self._last_files = response.sources, response.files
             yield response.text
             return
 
