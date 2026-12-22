@@ -66,7 +66,8 @@ def _s(n: int) -> str:
     return "" if n == 1 else "s"
 
 
-def _filter_note(filters: RetrievalFilters) -> str:
+def filter_note(filters: RetrievalFilters) -> str:
+    """A last line saying only files in the active filters were counted, else nothing."""
     if not filters.active:
         return ""
     return f"\n\n_Only files in the current filter ({filters.describe()}) are counted._"
@@ -129,7 +130,7 @@ class OverviewResponder:
         if not shown:
             text = ("I didn't find any projects. A project is a folder with a git "
                     "repository or a project file such as `pyproject.toml` or `package.json`.")
-            return SummarizerResponse(text=text + _filter_note(filters), sources=[])
+            return SummarizerResponse(text=text + filter_note(filters), sources=[])
 
         # Newest change first; projects with no readable time last, by name.
         shown.sort(key=lambda item: (item[1] is None, -(item[1] or 0), item[0].folder.name.lower()))
@@ -147,7 +148,7 @@ class OverviewResponder:
             lines.append(f"…and {len(shown) - len(listed)} more.")
 
         return SummarizerResponse(
-            text="\n".join(lines) + _filter_note(filters),
+            text="\n".join(lines) + filter_note(filters),
             sources=[project.folder.name for project, _ in listed],
             files=[str(project.folder) for project, _ in listed],
         )
@@ -168,7 +169,7 @@ class OverviewResponder:
         if not timed:
             text = ("No indexed files are in the current filter." if filters.active and not scope
                     else "I couldn't find any of your indexed files on disk.")
-            return SummarizerResponse(text=text + _filter_note(filters), sources=[])
+            return SummarizerResponse(text=text + filter_note(filters), sources=[])
 
         now = self._now()
         recent = [(p, t) for p, t in timed if t >= now - RECENT_DAYS * _DAY]
@@ -183,7 +184,7 @@ class OverviewResponder:
 
         files = [p for p, _ in listed]
         return SummarizerResponse(
-            text="\n".join(lines) + _filter_note(filters),
+            text="\n".join(lines) + filter_note(filters),
             sources=[Path(p).name for p in files],
             files=files,
         )

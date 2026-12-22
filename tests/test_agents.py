@@ -603,6 +603,39 @@ class TestRouter:
         assert "2" in resp.text
         assert resp.sources == []
 
+    @staticmethod
+    def _meta(tmp_path, files):
+        m = Manifest(db_path=tmp_path / "m.db")
+        m.init()
+        for path, chunks in files:
+            m.upsert_file(str(Path(path)), "h", 1, Path(path).suffix, chunks)
+        return MetaResponder(m, MagicMock(spec=VectorStore))
+
+    def test_counts_the_type_asked_for(self, tmp_path):
+        r = self._meta(tmp_path, [("/d/a.pdf", 1), ("/d/b.pdf", 2), ("/d/c.md", 1)]).answer(
+            "How many PDFs do I have?")
+        assert r.text == "You have **2** PDF files. All of them are in `d`."
+
+    def test_photos_without_text_are_counted(self, tmp_path):
+        r = self._meta(tmp_path, [("/p/a.jpg", 0), ("/p/b.png", 0)]).answer(
+            "how many photos do I have")
+        assert "**2** images" in r.text
+
+    def test_most_common_folders_are_named(self, tmp_path):
+        files = [(f"/x/{i}.pdf", 1) for i in range(3)] + [(f"/y/{i}.pdf", 1) for i in range(2)] \
+              + [("/z/0.pdf", 1), ("/w/0.pdf", 1)]
+        r = self._meta(tmp_path, files).answer("how many pdfs do I have?")
+        assert "Most are in `x` (3), `y` (2)" in r.text
+
+    def test_none_of_that_type(self, tmp_path):
+        r = self._meta(tmp_path, [("/d/a.md", 1)]).answer("how many PDFs do I have?")
+        assert r.text == "You have no PDF files in the index."
+
+    def test_type_count_respects_filters(self, tmp_path):
+        r = self._meta(tmp_path, [("/d/a.pdf", 1), ("/e/b.pdf", 1)]).answer(
+            "how many PDFs do I have?", RetrievalFilters(folders=(str(Path("/d")),)))
+        assert "**1** PDF file" in r.text and "Only files in the current filter" in r.text
+
     def test_meta_responder_empty_index(self, tmp_path):
         m = Manifest(db_path=tmp_path / "m.db")
         m.init()

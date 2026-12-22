@@ -14,9 +14,13 @@
 # ─────────────────────────────────────────
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 
+from agents.overview import filter_note, short_folder
+from agents.query_agent import RetrievalFilters, passes_filters
 from agents.summarizer import SummarizerResponse
 from storage.manifest import Manifest
 from storage.vector_store import VectorStore
@@ -266,7 +270,41 @@ class MetaResponder:
         self.manifest = manifest
         self.vector_store = vector_store
 
-    def answer(self, query: str) -> SummarizerResponse:
+    def answer(self, query: str, filters: RetrievalFilters | None = None) -> SummarizerResponse:
+        file_type = parse_file_type(query)
+        # Every indexed path, files with no text (photos) included: the stats'
+        # file count leaves those out.
+        paths = self.manifest.all_indexed_paths() if file_type is not None else []
+        if paths:
+            return SummarizerResponse(
+                text=self._count(file_type, paths, filters or RetrievalFilters()), sources=[]
+            )
+        return self._summary()
+
+    def _count(self, file_type: FileType, paths: list[str], filters: RetrievalFilters) -> str:
+        """How many files of one type, and the folders most of them are in."""
+        matches = [
+            p for p in paths
+            if Path(p).suffix.lower() in file_type.extensions
+            and (not filters.active or passes_filters(p, filters))
+        ]
+        note = filter_note(filters)
+        if not matches:
+            return f"You have no {file_type.plural} in the index.{note}"
+
+        n = len(matches)
+        folders = Counter(Path(p).parent for p in matches).most_common(3)
+        if n == 1:
+            where = f"It's in `{short_folder(folders[0][0])}`."
+        elif len(folders) == 1:
+            where = f"All of them are in `{short_folder(folders[0][0])}`."
+        else:
+            named = [f"`{short_folder(folder)}` ({count:,})" for folder, count in folders]
+            where = "Most are in " + ", ".join(named[:-1]) + " and " + named[-1] + "."
+        label = file_type.singular if n == 1 else file_type.plural
+        return f"You have **{n:,}** {label}. {where}{note}"
+
+    def _summary(self) -> SummarizerResponse:
         stats = self.manifest.stats()
 
         total_files = stats.get("total_files", 0)
