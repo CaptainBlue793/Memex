@@ -149,6 +149,58 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     padding-top: 1.25rem;
 }
 
+/* ── The split: left half | chat ───────────
+   The sidebar is the left half of the window. Streamlit sets its width inline
+   (from the width the user last dragged it to, kept in localStorage) and caps
+   it at 550px, so all three widths are forced. Only while it's open: collapsed,
+   Streamlit's own rules slide it away. Below 768px Streamlit lays the sidebar
+   over the page instead, and that stays as it is. */
+@media (min-width: 768px) {
+    section[data-testid="stSidebar"][aria-expanded="true"] {
+        width: 50vw !important; min-width: 50vw !important; max-width: 50vw !important;
+    }
+    [data-testid="stSidebarUserContent"] {
+        padding-left: 2rem; padding-right: 2rem;
+    }
+    /* Half a window is narrower than the page frame was designed for. */
+    section[data-testid="stSidebar"][aria-expanded="true"] ~ section .block-container {
+        padding-left: 2rem !important; padding-right: 2rem !important;
+    }
+}
+/* The split is fixed at half and half: no drag handle on the sidebar's edge. */
+section[data-testid="stSidebar"] div[style*="col-resize"] { display: none !important; }
+
+/* ── Tab bar (Chats · Analytics · Settings) ─
+   A horizontal radio, marked by .memex-tabs, drawn as tabs: no circles, a
+   hairline under the row, and the open tab underlined in the accent. */
+[data-testid="stVerticalBlock"] > .element-container:has(.memex-tabs) { display: none; }
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tabs) [role="radiogroup"] {
+    gap: 0; flex-wrap: nowrap; width: 100%;
+    border-bottom: 1px solid var(--border); margin-bottom: 0.4rem;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tabs) label[data-baseweb="radio"] {
+    margin: 0 0 -1px; padding: 0.45rem 1.1rem 0.55rem;
+    border-bottom: 2px solid transparent; cursor: pointer;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tabs) label[data-baseweb="radio"] > div:first-child {
+    display: none;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tabs) label[data-baseweb="radio"] p {
+    color: var(--text-muted); font-weight: 600; font-size: 0.9rem;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tabs) label[data-baseweb="radio"]:hover p {
+    color: var(--text);
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tabs) label[data-baseweb="radio"]:has(input:checked) {
+    border-bottom-color: var(--accent-3);
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tabs) label[data-baseweb="radio"]:has(input:checked) p {
+    color: var(--accent-3);
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tabs) label[data-baseweb="radio"]:has(input:focus-visible) {
+    outline: 2px solid var(--accent-3); outline-offset: -2px;
+}
+
 .memex-logo {
     display: flex; align-items: center; justify-content: center;
     gap: 9px; margin-bottom: 0.3rem;
@@ -283,6 +335,23 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
 .memex-tile-kind {
     font-size: 0.63rem; font-weight: 700; color: var(--accent-3);
     text-transform: uppercase; letter-spacing: 0.09em;
+}
+/* Streamlit pulls every markdown block up by 1rem; the label needs its height. */
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) [data-testid="stMarkdownContainer"] {
+    margin-bottom: 0 !important;
+}
+/* Tiles in a row share one height: stretch the wrappers between column and card. */
+[data-testid="column"]:has(.memex-tile-kind) [data-testid="stVerticalBlockBorderWrapper"],
+[data-testid="column"]:has(.memex-tile-kind) [data-testid="stVerticalBlockBorderWrapper"] > div {
+    height: 100%;
+}
+/* Streamlit sizes each element to the column, ignoring the card's padding. */
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) > .element-container,
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) .stButton {
+    width: 100% !important;
+}
+[data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) .stButton > button {
+    width: 100% !important;
 }
 [data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) .element-container,
 [data-testid="stVerticalBlock"]:has(> .element-container .memex-tile-kind) .stButton,
