@@ -58,3 +58,10 @@ def test_the_logo_image_is_sized_by_one_rule():
     from ui.components import LOGO_IMG
     name = re.search(r'class="([\w-]+)"', LOGO_IMG).group(1)
     assert len(re.findall(rf"\.{name}\b(?!-)", MEMEX_CSS)) == 1
+
+
+def test_the_left_panel_takes_forty_percent():
+    """40/60: all three widths, since Streamlit sets the sidebar's own inline."""
+    rule = re.search(r'stSidebar"\]\[aria-expanded="true"\] \{\s*(width:[^}]+)\}', MEMEX_CSS).group(1)
+    assert re.findall(r"([\w-]+): max\(40vw, \d+px\) !important", rule) == [
+        "width", "min-width", "max-width"]

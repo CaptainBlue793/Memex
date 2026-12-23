@@ -18,13 +18,13 @@ def test_nothing_chosen_means_no_filter():
 
 def test_filters_come_from_the_widget_keys():
     f = filters_from_state({"filter_extensions": [".md"], "filter_folders": ["C:/notes"],
-                            "filter_modified": "Past week"}, today=date(2026, 12, 22))
+                            "filter_modified": "Past Week"}, today=date(2026, 12, 22))
     assert f.extensions == (".md",) and f.folders == ("C:/notes",)
     assert f.modified_after == datetime(2026, 12, 15).timestamp()
 
 
 def test_any_time_has_no_date_limit():
-    assert filters_from_state({"filter_modified": "Any time"}).modified_after is None
+    assert filters_from_state({"filter_modified": "Any Time"}).modified_after is None
 
 
 def _note_app(extensions):

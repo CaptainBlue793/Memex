@@ -8,6 +8,7 @@
 # ─────────────────────────────────────────
 
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -85,7 +86,7 @@ def _open() -> AppTest:
 
 
 def _on_setup(app) -> bool:
-    return any("Welcome to Memex" in m.value for m in app.markdown)
+    return any("Welcome To Memex" in m.value for m in app.markdown)
 
 
 def _picked(app, key) -> str:
@@ -106,7 +107,7 @@ def test_first_index_still_waits_for_a_click(machine):
     _save_choice()
     app = _open()
     assert not _on_setup(app)
-    assert any("Ready to index" in m.value for m in app.markdown)
+    assert any("Ready To Index" in m.value for m in app.markdown)
     machine.run_index.assert_not_called()
 
 
@@ -140,7 +141,7 @@ def test_change_models_starts_from_the_models_in_use(machine):
     _save_choice(llm="phi4:14b", embed="all-mpnet-base-v2")
     _build_index(machine)
     app = _open()
-    next(b for b in app.sidebar.button if "Change models" in b.label).click().run()
+    next(b for b in app.sidebar.button if "Change Models" in b.label).click().run()
     assert not app.exception
     assert _on_setup(app)
     assert _picked(app, "llm_select") == "phi4:14b"
@@ -213,12 +214,12 @@ def _tab(app, name):
     return app
 
 
-# ── The left half's tabs ───────────────────
+# ── The left panel's tabs ───────────────────
 
-def test_left_half_opens_on_settings(chatting):
+def test_left_panel_opens_on_settings(chatting):
     app = _open()
     assert app.sidebar.radio(key="left_tab").value == "Settings"
-    assert _button(app, "Re-index") and _button(app, "Change models")
+    assert _button(app, "Re-index") and _button(app, "Change Models")
     assert app.sidebar.radio(key="appearance")
 
 
@@ -238,16 +239,16 @@ def test_no_streamlit_warning_when_switching_tabs(chatting, monkeypatch):
     assert not app.warning
 
 
-def test_analytics_fits_the_left_half(chatting):
+def test_analytics_fits_the_left_panel(chatting):
     app = _tab(_open(), "Analytics")
-    assert any("Index growth" in m.value for m in app.sidebar.markdown)
+    assert any("Index Growth" in m.value for m in app.sidebar.markdown)
     assert not app.sidebar.columns                 # charts stack, none side by side
     assert not any('class="memex-title"' in m.value for m in app.sidebar.markdown)
 
 
 def test_chats_tab_holds_the_chats_and_filters(chatting):
     app = _tab(_open(), "Chats")
-    assert _button(app, "New chat")
+    assert _button(app, "New Chat")
     app.sidebar.multiselect(key="filter_extensions")          # raises if missing
     assert not [b for b in app.sidebar.button if "Re-index" in b.label]
 
@@ -259,6 +260,43 @@ def test_filters_still_apply_when_their_tab_is_closed(chatting):
     _ask(app, "one")
     assert chatting.graph.stream.call_args.args[2].extensions == (".md",)
     assert any("Filtering · .md" in m.value for m in app.markdown)
+
+
+# ── Title Case ─────────────────────────────
+
+_TITLE_HTML = re.compile(
+    r'class="memex-(?:section|metric-label|tagline|empty-title|tile-kind|setup-title|step-title'
+    r'|stat-label|page-section|chart-title|footnote)">([^<]+)<')
+
+
+def _uncapitalised(labels):
+    """The labels with a word that starts in lower case (file names and the like aside)."""
+    return [t for t in labels if re.search(r"(?:^|[\s(])[a-z]", t)]
+
+
+def _labels(app):
+    """Every title and control label on screen; chats and starter questions are the user's words."""
+    own_words = ("starter_", "chat_", "open_")
+    widgets = [*app.button, *app.multiselect, *app.selectbox, *app.radio, *app.expander]
+    return ([t for m in app.markdown for t in _TITLE_HTML.findall(m.value)]
+            + [w.label for w in widgets
+               if not (getattr(w, "key", None) or "").startswith(own_words)])
+
+
+@pytest.mark.parametrize("tab", ["Chats", "Analytics", "Settings"])
+def test_titles_and_labels_are_in_title_case(chatting, tab):
+    labels = _labels(_tab(_open(), tab))
+    assert len(labels) > 5
+    assert not _uncapitalised(labels)
+
+
+def test_setup_and_launch_screens_are_in_title_case(machine):
+    setup = _labels(_open())
+    assert "Welcome To Memex" in setup and "Language Model" in setup
+    _save_choice()
+    launch = _labels(_open())
+    assert "Ready To Index" in launch
+    assert not _uncapitalised(setup + launch)
 
 
 # ── Starter tiles ──────────────────────────
@@ -302,7 +340,7 @@ def test_chat_survives_a_refresh(chatting):
 def test_new_chat_keeps_the_old_one_in_the_list(chatting):
     app = _tab(_open(), "Chats")
     _ask(app, "one")
-    _button(app, "New chat").click().run()
+    _button(app, "New Chat").click().run()
     assert _conversation(app) == []
     _ask(app, "two")
     assert chatting.graph.stream.call_args.args[1] == []      # no history carried over
@@ -314,7 +352,7 @@ def test_older_chats_stay_reachable(chatting):
     app = _tab(_open(), "Chats")
     for n in range(8):
         _ask(app, f"question {n}")
-        _button(app, "New chat").click().run()
+        _button(app, "New Chat").click().run()
     _button(app, "question 0").click().run()
     assert _conversation(app) == ["question 0", "Answer to question 0"]
 

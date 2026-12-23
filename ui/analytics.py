@@ -47,7 +47,7 @@ def growth_frame(rows: list[dict]) -> pd.DataFrame:
 
 def composition_frame(rows: list[dict], top: int = 8) -> pd.DataFrame:
     """
-    Chunks per file type, the long tail folded into one "other" bar.
+    Chunks per file type, the long tail folded into one "Other" bar.
 
     Fixed at `top` bars so a profile with forty rare extensions still reads as
     a ranking rather than a comb.
@@ -57,7 +57,7 @@ def composition_frame(rows: list[dict], top: int = 8) -> pd.DataFrame:
         return df
     head, tail = df.iloc[:top], df.iloc[top:]
     other = pd.DataFrame([{
-        "extension": f"other ({len(tail)} types)",
+        "extension": f"Other ({len(tail)} Types)",
         "files": tail["files"].sum(),
         "chunks": tail["chunks"].sum(),
         "bytes": tail["bytes"].sum(),
@@ -195,9 +195,9 @@ def _growth_chart(df: pd.DataFrame) -> alt.TopLevelMixin:
     x = alt.X("day:T", title=None, axis=alt.Axis(format="%b %d", tickCount=6))
     tooltip = [
         alt.Tooltip("day:T", title="Day", format="%b %d, %Y"),
-        alt.Tooltip("files:Q", title="Files added", format=","),
-        alt.Tooltip("total_files:Q", title="Total files", format=","),
-        alt.Tooltip("total_chunks:Q", title="Total chunks", format=","),
+        alt.Tooltip("files:Q", title="Files Added", format=","),
+        alt.Tooltip("total_files:Q", title="Total Files", format=","),
+        alt.Tooltip("total_chunks:Q", title="Total Chunks", format=","),
     ]
     y = alt.Y("total_chunks:Q", title="Chunks", axis=alt.Axis(format="~s"))
     series = css_token("series-1")
@@ -226,7 +226,7 @@ def _composition_chart(df: pd.DataFrame) -> alt.TopLevelMixin:
 
 
 def _latency_chart(df: pd.DataFrame) -> alt.TopLevelMixin:
-    names = ["Full answer", "First token"]
+    names = ["Full Answer", "First Token"]
     long = df.melt(
         id_vars=["n", "asked_at", "chunks_used"],
         value_vars=["latency_s", "first_token_s"],
@@ -252,12 +252,14 @@ def _latency_chart(df: pd.DataFrame) -> alt.TopLevelMixin:
     tooltip = [
         alt.Tooltip("n:Q", title="Question"),
         alt.Tooltip("asked_at:T", title="Asked", format="%b %d, %H:%M"),
-        alt.Tooltip("latency_s:Q", title="Full answer (s)", format=".2f"),
-        alt.Tooltip("first_token_s:Q", title="First token (s)", format=".2f"),
+        alt.Tooltip("latency_s:Q", title="Full Answer (s)", format=".2f"),
+        alt.Tooltip("first_token_s:Q", title="First Token (s)", format=".2f"),
         alt.Tooltip("chunks_used:Q", title="Chunks"),
     ]
     hover = _hover_rule("n:Q", tooltip, data=df)
-    return _style(alt.layer(*layers, data=long) + labels + alt.layer(*hover))
+    chart = _style(alt.layer(*layers, data=long) + labels + alt.layer(*hover))
+    # The end labels run past the plot; without this the panel's edge clips them.
+    return chart.properties(padding={"right": 24})
 
 
 def _eval_chart(df: pd.DataFrame) -> alt.TopLevelMixin:
@@ -281,7 +283,7 @@ def _eval_chart(df: pd.DataFrame) -> alt.TopLevelMixin:
         alt.Tooltip("run_at:T", title="Run", format="%b %d, %H:%M"),
         alt.Tooltip("metric:N", title="Metric"),
         alt.Tooltip("score:Q", title="Score", format=".1%"),
-        alt.Tooltip("n_cases:Q", title="Golden questions"),
+        alt.Tooltip("n_cases:Q", title="Golden Questions"),
     ]
     # `detail` splits each line by golden-set size, so a run over the 8-question
     # set is never joined to one over the 42-question set as if it were a trend.
@@ -309,8 +311,8 @@ def _score_chart(df: pd.DataFrame) -> alt.TopLevelMixin:
         tooltip=[
             alt.Tooltip("n:Q", title="Question"),
             alt.Tooltip("asked_at:T", title="Asked", format="%b %d, %H:%M"),
-            alt.Tooltip("top_score:Q", title="Best match", format=".0%"),
-            alt.Tooltip("rolling:Q", title=f"Median of last {window}", format=".0%"),
+            alt.Tooltip("top_score:Q", title="Best Match", format=".0%"),
+            alt.Tooltip("rolling:Q", title=f"Median Of Last {window}", format=".0%"),
         ],
     )
     trend = alt.Chart(scored).mark_line(color=series, strokeWidth=2).encode(
@@ -321,15 +323,33 @@ def _score_chart(df: pd.DataFrame) -> alt.TopLevelMixin:
 
 # ── Page ───────────────────────────────────
 
+# Headings of the data tables, which otherwise show the raw column names.
+_COLUMN_TITLES = {
+    "extension": "File Type", "files": "Files", "chunks": "Chunks", "bytes": "Bytes",
+    "started_at": "Started At", "trigger": "Trigger", "status": "Status",
+    "files_scanned": "Files Scanned", "files_indexed": "Files Indexed",
+    "files_skipped": "Files Skipped", "files_failed": "Files Failed",
+    "n": "Question", "asked_at": "Asked At", "latency_s": "Full Answer (s)",
+    "first_token_s": "First Token (s)", "retrieval_s": "Retrieval (s)",
+    "chunks_used": "Chunks Used", "top_score": "Best Match", "filtered": "Filtered",
+    "model": "Model", "run_at": "Run At", "n_cases": "Golden Questions",
+    "hit@1": "Hit@1", "mrr": "MRR",
+}
+
+
+def _table(df: pd.DataFrame) -> None:
+    st.dataframe(df.rename(columns=_COLUMN_TITLES), hide_index=True, use_container_width=True)
+
+
 def _format_seconds(value: float | None) -> str:
     return "—" if value is None else f"{value:.1f}s"
 
 
 def render_analytics(manifest: Manifest, vector_store: VectorStore) -> None:
     """
-    Draw the Analytics tab where it's called (the left half of the window).
+    Draw the Analytics tab where it's called (the left panel).
 
-    Half a window is too narrow for charts side by side, so every chart takes
+    The panel is too narrow for charts side by side, so every chart takes
     the full width, one under another. The tab's name is its heading.
     """
     stats = manifest.stats()
@@ -339,48 +359,45 @@ def render_analytics(manifest: Manifest, vector_store: VectorStore) -> None:
 
     latest_eval = evals.iloc[-1] if not evals.empty else None
     tiles = [
-        _stat("Searchable files", f"{stats['total_files']:,}"),
+        _stat("Searchable Files", f"{stats['total_files']:,}"),
         _stat("Chunks", f"{vector_store.count():,}"),
-        _stat("Questions answered", f"{latency['count']:,}"),
-        _stat("Median answer", _format_seconds(latency["p50"]),
-              f"p90 {_format_seconds(latency['p90'])} · first token "
+        _stat("Questions Answered", f"{latency['count']:,}"),
+        _stat("Median Answer", _format_seconds(latency["p50"]),
+              f"P90 {_format_seconds(latency['p90'])} · First Token "
               f"{_format_seconds(latency['first_token_p50'])}" if latency["count"] else ""),
         _stat("Eval Hit@1",
               "—" if latest_eval is None else f"{latest_eval['hit@1']:.1%}",
               "" if latest_eval is None
-              else f"MRR {latest_eval['mrr']:.3f} · {int(latest_eval['n_cases'])} questions"),
+              else f"MRR {latest_eval['mrr']:.3f} · {int(latest_eval['n_cases'])} Questions"),
     ]
     st.markdown(f'<div class="memex-stat-grid">{"".join(tiles)}</div>', unsafe_allow_html=True)
 
     # ── Index ──
-    _section("Index growth", "Searchable chunks by the day each file was first indexed.")
+    _section("Index Growth", "Searchable chunks by the day each file was first indexed.")
     growth = growth_frame(manifest.index_growth())
     composition = composition_frame(manifest.index_composition())
-    _chart_title("Total chunks")
+    _chart_title("Total Chunks")
     if growth.empty:
         _empty("Nothing indexed yet")
     else:
         st.altair_chart(_growth_chart(growth), use_container_width=True, theme=None)
-    _chart_title("Chunks by file type")
+    _chart_title("Chunks By File Type")
     if composition.empty:
         _empty("Nothing indexed yet")
     else:
         st.altair_chart(_composition_chart(composition), use_container_width=True, theme=None)
 
     runs = pd.DataFrame(manifest.index_runs(limit=20))
-    with st.expander("Index data"):
-        st.dataframe(composition, hide_index=True, use_container_width=True)
+    with st.expander("Index Data"):
+        _table(composition)
         if not runs.empty:
             runs["started_at"] = _to_local(runs["started_at"])
-            st.dataframe(
-                runs[["started_at", "trigger", "status", "files_scanned",
-                      "files_indexed", "files_skipped", "files_failed"]].iloc[::-1],
-                hide_index=True, use_container_width=True,
-            )
+            _table(runs[["started_at", "trigger", "status", "files_scanned",
+                         "files_indexed", "files_skipped", "files_failed"]].iloc[::-1])
 
     # ── Latency ──
     _section(
-        "Query latency",
+        "Query Latency",
         "Per question that searched your files: time to the first streamed token "
         "and to the finished answer.",
     )
@@ -391,28 +408,25 @@ def render_analytics(manifest: Manifest, vector_store: VectorStore) -> None:
 
     # ── Quality ──
     _section(
-        "Retrieval quality",
+        "Retrieval Quality",
         "First: offline scores from <code>python eval/run_eval.py</code> against the golden "
         "question set — the real measure. Then: the re-ranker's confidence in its best "
         "chunk for each live question — a proxy, since live questions have no answer key.",
     )
-    _chart_title("Eval runs")
+    _chart_title("Eval Runs")
     if evals.empty:
         _empty("No eval runs saved yet — run <code>python eval/run_eval.py</code>")
     else:
         st.altair_chart(_eval_chart(evals), use_container_width=True, theme=None)
-    _chart_title("Best-match score per question")
+    _chart_title("Best-Match Score Per Question")
     if queries["top_score"].dropna().empty:
         _empty("Ask a question in the chat to start this chart")
     else:
         st.altair_chart(_score_chart(queries), use_container_width=True, theme=None)
 
-    with st.expander("Query and eval data"):
+    with st.expander("Query And Eval Data"):
         if not queries.empty:
-            st.dataframe(
-                queries[["n", "asked_at", "latency_s", "first_token_s", "retrieval_s",
-                         "chunks_used", "top_score", "filtered", "model"]],
-                hide_index=True, use_container_width=True,
-            )
+            _table(queries[["n", "asked_at", "latency_s", "first_token_s", "retrieval_s",
+                            "chunks_used", "top_score", "filtered", "model"]])
         if not evals.empty:
-            st.dataframe(evals, hide_index=True, use_container_width=True)
+            _table(evals)

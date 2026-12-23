@@ -66,7 +66,7 @@ class TestFrames:
         rows = [{"extension": f".e{i}", "files": 1, "chunks": 10 - i, "bytes": 1} for i in range(10)]
         df = analytics.composition_frame(rows, top=3)
         assert len(df) == 4
-        assert df.iloc[-1]["extension"] == "other (7 types)"
+        assert df.iloc[-1]["extension"] == "Other (7 Types)"
         assert df.iloc[-1]["chunks"] == sum(10 - i for i in range(3, 10))
 
     def test_composition_short_list_untouched(self):
@@ -154,6 +154,10 @@ class TestCharts:
         df = analytics.query_frame([_query(), _query(latency=3.0)])
         spec = json.dumps(analytics._latency_chart(df).to_dict())
         assert css_token("series-1") in spec and css_token("series-2") in spec
+
+    def test_latency_leaves_room_for_the_labels_at_the_line_ends(self):
+        df = analytics.query_frame([_query(), _query(latency=3.0)])
+        assert analytics._latency_chart(df).to_dict()["padding"]["right"] > 0
 
     def test_eval(self):
         df = pd.DataFrame([{"run_at": pd.Timestamp("2026-08-18"), "n_cases": 42, "hit@1": 0.97, "mrr": 0.98}])
