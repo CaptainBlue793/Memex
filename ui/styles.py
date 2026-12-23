@@ -121,20 +121,17 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     border: 1px solid var(--border); padding: 0.4rem 0.7rem;
 }
 
-/* ── Brain logo ────────────────────────────
-   The project logo, images/brain.png — the same artwork the README shows and
+/* ── Logo ──────────────────────────────────
+   The project logo, images/logo.png — the same artwork the README shows and
    the same file used as the browser-tab icon, so app, GitHub and tab all carry
    one mark. Served from ui/static/ by components._sync_logo_asset().
 
    Sized with `height: 1em`, so the font-size already set on each container
    drives it and there is one place per context to change the scale.
 
-   It is full-colour artwork with black outlines, so unlike the rest of the UI
-   it does NOT take the accent, and its outlines have little contrast against
-   --bg. That is the trade for using the exact logo; the sizes below are set
-   large enough that the pink/cyan fill carries the shape rather than the
-   outline having to. */
-.memex-brain {
+   Its own blue tile sits behind it, so it reads the same in light and dark
+   mode and doesn't take the accent. */
+.memex-logo-img {
     height: 1em; width: auto;
     display: inline-block; vertical-align: -0.15em;
 }

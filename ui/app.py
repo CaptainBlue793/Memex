@@ -25,7 +25,7 @@ from ui.styles import inject_css
 from ui.theme import finish_theme, prepare_theme, render_appearance_switch
 from ui.analytics import render_analytics
 from ui.components import (
-    BRAIN_IMG,
+    LOGO_IMG,
     chunk_relevance,
     render_sidebar_header,
     render_index_status,
@@ -69,22 +69,19 @@ ui_cfg = _load_ui_config()
 
 def _page_icon() -> str:
     """
-    Browser-tab icon: the brain PNG, resolved against the project root.
+    Browser-tab icon: the logo PNG, resolved against the project root.
 
-    config.yaml stores it as a relative path ("images/brain.png"), which
+    config.yaml stores it as a relative path ("images/logo.png"), which
     Streamlit resolves against the CWD — so it only loaded when the app happened
     to be launched from the project root. Anchoring it to this file's parent
     makes it work from any working directory, and falls back to an emoji rather
     than letting a missing file break set_page_config.
-
-    Note this is the *tab* icon only. In-page the brain is drawn from
-    --brain-mask in styles.py: the PNG is full colour and can't take the accent.
     """
-    icon = ui_cfg.get("page_icon", "🧠")
+    icon = ui_cfg.get("page_icon", "🔵")
     if not icon or "/" not in icon and "\\" not in icon:
-        return icon or "🧠"          # an emoji, not a path
+        return icon or "🔵"          # an emoji, not a path
     path = (Path(__file__).resolve().parents[1] / icon).resolve()
-    return str(path) if path.is_file() else "🧠"
+    return str(path) if path.is_file() else "🔵"
 
 
 # ── Page config — must be first Streamlit call ───────────────────────
@@ -550,7 +547,7 @@ def main():
         st.markdown(
             f"""
             <div class="memex-empty">
-                <div class="memex-empty-icon">{BRAIN_IMG}</div>
+                <div class="memex-empty-icon">{LOGO_IMG}</div>
                 <div class="memex-empty-title">Ready to index</div>
                 <div class="memex-empty-sub">
                     Memex will read your watched folders and build the search

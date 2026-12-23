@@ -9,7 +9,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from ui.components import BRAIN_IMG
+from ui.components import LOGO_IMG
 from utils.model_manager import OllamaManager, EmbeddingManager, validate_models_config
 from utils.logger import get_logger
 from utils.paths import save_env
@@ -27,7 +27,7 @@ def render_model_setup(callback_on_complete=None) -> bool:
     st.markdown(
         f"""
         <div class="memex-setup-hero">
-            <div class="memex-setup-mark">{BRAIN_IMG}</div>
+            <div class="memex-setup-mark">{LOGO_IMG}</div>
             <div class="memex-setup-title">Welcome to Memex</div>
             <div class="memex-setup-sub">
                 Choose your AI models to get started.<br/>

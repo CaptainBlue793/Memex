@@ -51,3 +51,10 @@ def test_no_colour_literals_in_ui_modules():
         if path.name == "styles.py":          # its rules are MEMEX_CSS, checked above
             continue
         assert not COLOUR.findall(path.read_text(encoding="utf-8")), path.name
+
+
+def test_the_logo_image_is_sized_by_one_rule():
+    """The logo is 1em of whatever holds it; a second rule for its class would resize it."""
+    from ui.components import LOGO_IMG
+    name = re.search(r'class="([\w-]+)"', LOGO_IMG).group(1)
+    assert len(re.findall(rf"\.{name}\b(?!-)", MEMEX_CSS)) == 1

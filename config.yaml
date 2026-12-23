@@ -224,7 +224,7 @@ logging:
 # ── Streamlit UI ───────────────────────────
 ui:
   page_title: "Memex"
-  page_icon: "images/brain.png"
+  page_icon: "images/logo.png"
   layout: "wide"
   max_chat_history: 50                 # messages kept in session state
   show_source_chunks: true             # show retrieved chunks below each answer

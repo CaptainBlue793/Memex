@@ -2,7 +2,7 @@
 
 The zip is cut from a git commit, so it holds exactly what is committed:
 no local data, no .env, no virtual environment. Development-only folders
-are left out. `images/brain.png` is kept because config.yaml names it as
+are left out. `images/logo.png` is kept because config.yaml names it as
 the app's logo.
 
     python -m installer.make_payload [--ref HEAD] [--out installer/build/memex-src.zip]
@@ -21,7 +21,7 @@ DEFAULT_OUT = REPO_ROOT / "installer" / "build" / "memex-src.zip"
 PAYLOAD_EXCLUDES: tuple[str, ...] = (
     "tests", "eval", "docs", "installer", "images", ".github", "memex.bat",
 )
-PAYLOAD_KEEP: tuple[str, ...] = ("images/brain.png",)
+PAYLOAD_KEEP: tuple[str, ...] = ("images/logo.png",)
 
 
 def _wanted(name: str) -> bool:

@@ -24,24 +24,24 @@ from utils.open_file import open_file
 
 # ── Logo asset ─────────────────────────────
 
-# The logo is images/brain.png — the same file the README shows and the same one
+# The logo is images/logo.png — the same file the README shows and the same one
 # used as the browser-tab icon, so the app, GitHub and the tab all carry one
 # mark. images/ is the canonical location; Streamlit will only serve files out
 # of ui/static/, so a copy is kept there and refreshed whenever the canonical
 # file changes. Serving it (rather than inlining it as a base64 data URI) means
-# the browser caches it once instead of re-receiving ~64 KB on every rerun —
+# the browser caches it once instead of re-receiving it on every rerun —
 # the same reasoning behind bundling the webfonts as files.
 _ROOT      = Path(__file__).resolve().parents[1]
-_LOGO_SRC  = _ROOT / "images" / "brain.png"
-_LOGO_DST  = _ROOT / "ui" / "static" / "brain.png"
-LOGO_URL   = "app/static/brain.png"
+_LOGO_SRC  = _ROOT / "images" / "logo.png"
+_LOGO_DST  = _ROOT / "ui" / "static" / "logo.png"
+LOGO_URL   = "app/static/logo.png"
 
 # Relative, so it also resolves when Streamlit runs under a baseUrlPath.
-BRAIN_IMG  = f'<img class="memex-brain" src="{LOGO_URL}" alt="Memex logo">'
+LOGO_IMG   = f'<img class="memex-logo-img" src="{LOGO_URL}" alt="Memex logo">'
 
 
 def _sync_logo_asset() -> None:
-    """Copy images/brain.png into ui/static/ when it's missing or out of date.
+    """Copy images/logo.png into ui/static/ when it's missing or out of date.
 
     Keeps one source of truth: replacing the logo in images/ is enough, and the
     served copy catches up on the next run instead of silently going stale.
@@ -66,7 +66,7 @@ def render_sidebar_header() -> None:
     st.sidebar.markdown(
         f"""
         <div class="memex-logo">
-            <span class="memex-logo-icon">{BRAIN_IMG}</span>
+            <span class="memex-logo-icon">{LOGO_IMG}</span>
             <span class="memex-logo-text">Memex</span>
         </div>
         <div class="memex-tagline">Your machine knows you</div>

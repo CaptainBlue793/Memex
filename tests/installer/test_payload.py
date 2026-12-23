@@ -6,7 +6,7 @@ def test_payload_has_what_memex_needs_to_run(tmp_path):
     names = set(payload_files(build_payload(tmp_path / "p.zip")))
     for needed in ("main.py", "config.yaml", "pyproject.toml", "uv.lock",
                    "utils/system_check.py", "ui/app.py",
-                   "ui/static/fonts/InterVariable.woff2", "images/brain.png"):
+                   "ui/static/fonts/InterVariable.woff2", "images/logo.png"):
         assert needed in names, needed
 
 

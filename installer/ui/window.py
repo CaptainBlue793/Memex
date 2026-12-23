@@ -128,6 +128,7 @@ class SetupWindow(QWidget):
         column.setSpacing(0)
         brand = QHBoxLayout()
         brand.setContentsMargins(14, 0, 14, 14)
+        brand.setSpacing(8)
         logo = QLabel()
         if (ASSETS / "memex.png").is_file():
             logo.setPixmap(QPixmap(str(ASSETS / "memex.png")).scaled(
