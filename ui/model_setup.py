@@ -28,7 +28,7 @@ def render_model_setup(callback_on_complete=None) -> bool:
         f"""
         <div class="memex-setup-hero">
             <div class="memex-setup-mark">{LOGO_IMG}</div>
-            <div class="memex-setup-title">Welcome to Memex</div>
+            <div class="memex-setup-title">Welcome To Memex</div>
             <div class="memex-setup-sub">
                 Choose your AI models to get started.<br/>
                 Everything runs locally — nothing leaves your machine.
@@ -60,7 +60,7 @@ def render_model_setup(callback_on_complete=None) -> bool:
             """
             <div class="memex-step">
                 <div class="memex-step-num">Step 01</div>
-                <div class="memex-step-title">Language model</div>
+                <div class="memex-step-title">Language Model</div>
                 <div class="memex-step-sub">Generates answers from your files</div>
             </div>
             """,
@@ -73,7 +73,7 @@ def render_model_setup(callback_on_complete=None) -> bool:
             """
             <div class="memex-step">
                 <div class="memex-step-num">Step 02</div>
-                <div class="memex-step-title">Embedding model</div>
+                <div class="memex-step-title">Embedding Model</div>
                 <div class="memex-step-sub">Converts your files into searchable vectors</div>
             </div>
             """,
@@ -137,7 +137,7 @@ def _render_llm_picker(ollama_mgr: OllamaManager) -> None:
     recommended  = ollama_mgr.get_recommended_models()
 
     if installed:
-        with st.expander(f"{len(installed)} model(s) installed", expanded=False):
+        with st.expander(f"{len(installed)} Model{'s' if len(installed) != 1 else ''} Installed", expanded=False):
             for m in installed:
                 st.caption(f"`{m.name}` — {m.size}")
 
@@ -168,14 +168,14 @@ def _render_llm_picker(ollama_mgr: OllamaManager) -> None:
     if not ollama_mgr.is_model_installed(current) and current not in [o[1] for o in options]:
         options.append((current, current))
 
-    options.append(("+ Custom model", "custom"))
+    options.append(("+ Custom Model", "custom"))
 
     _preselect("llm_select", options, current)
     selected       = st.selectbox("Model", options, format_func=lambda x: x[0], key="llm_select")
     selected_model = selected[1] if selected else None
 
     if selected_model == "custom":
-        selected_model = st.text_input("Model name", placeholder="e.g. llama3:latest", key="llm_custom")
+        selected_model = st.text_input("Model Name", placeholder="e.g. llama3:latest", key="llm_custom")
 
     if not selected_model or selected_model == "custom":
         return
@@ -189,7 +189,7 @@ def _render_llm_picker(ollama_mgr: OllamaManager) -> None:
     else:
         size = next((m["size"] for m in recommended if m["name"] == selected_model), "")
         st.warning(f"Not installed — {size}", icon="⬇")
-        if st.button("Install model", key="btn_llm_install", type="primary"):
+        if st.button("Install Model", key="btn_llm_install", type="primary"):
             bar = st.empty()
             success, msg = ollama_mgr.pull_model(
                 selected_model,
@@ -235,7 +235,7 @@ def _render_embed_picker(embed_mgr: EmbeddingManager) -> None:
     else:
         info = embed_mgr.get_model_info(selected_model) or {}
         st.warning(f"Needs download · {info.get('dimensions','?')} dim", icon="⬇")
-        if st.button("Download model", key="btn_embed_dl", type="primary"):
+        if st.button("Download Model", key="btn_embed_dl", type="primary"):
             bar = st.empty()
             success, msg = embed_mgr.download_model(
                 selected_model,

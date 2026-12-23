@@ -146,25 +146,28 @@ html, body, [class*="css"], [data-testid="stAppViewContainer"] {
     padding-top: 1.25rem;
 }
 
-/* ── The split: left half | chat ───────────
-   The sidebar is the left half of the window. Streamlit sets its width inline
+/* ── The split: left panel 40 | chat 60 ────
+   The sidebar is the left 40% of the window. Streamlit sets its width inline
    (from the width the user last dragged it to, kept in localStorage) and caps
-   it at 550px, so all three widths are forced. Only while it's open: collapsed,
+   it at 550px, so all three widths are forced, with a floor that keeps the three
+   tabs on one line in a small window. Only while it's open: collapsed,
    Streamlit's own rules slide it away. Below 768px Streamlit lays the sidebar
    over the page instead, and that stays as it is. */
 @media (min-width: 768px) {
     section[data-testid="stSidebar"][aria-expanded="true"] {
-        width: 50vw !important; min-width: 50vw !important; max-width: 50vw !important;
+        width: max(40vw, 340px) !important;
+        min-width: max(40vw, 340px) !important;
+        max-width: max(40vw, 340px) !important;
     }
     [data-testid="stSidebarUserContent"] {
         padding-left: 2rem; padding-right: 2rem;
     }
-    /* Half a window is narrower than the page frame was designed for. */
+    /* The chat's share is narrower than the page frame was designed for. */
     section[data-testid="stSidebar"][aria-expanded="true"] ~ section .block-container {
         padding-left: 2rem !important; padding-right: 2rem !important;
     }
 }
-/* The split is fixed at half and half: no drag handle on the sidebar's edge. */
+/* The split is fixed at 40/60: no drag handle on the sidebar's edge. */
 section[data-testid="stSidebar"] div[style*="col-resize"] { display: none !important; }
 
 /* ── Tab bar (Chats · Analytics · Settings) ─

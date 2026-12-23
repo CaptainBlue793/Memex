@@ -156,7 +156,7 @@ def start_indexing(
 
 # ── Session state ────────────────────────────────────────────────────
 
-# The left half's tabs. Every new session opens on Settings.
+# The left panel's tabs. Every new session opens on Settings.
 LEFT_TABS = ("Chats", "Analytics", "Settings")
 _FIRST_TAB = "Settings"
 
@@ -218,11 +218,11 @@ def _delete_chat(chats: ChatStore, chat_id: int) -> None:
     _open_chat(chats, None)
 
 
-# ── Left half ────────────────────────────────────────────────────────
+# ── Left panel ───────────────────────────────────────────────────────
 #
-# The left half of the window is Streamlit's sidebar, widened to half the
-# window by ui/styles.py. Three tabs pick what it shows; the chat in the right
-# half stays put whichever is open.
+# The left panel is Streamlit's sidebar, widened to 40% of the window by
+# ui/styles.py. Three tabs pick what it shows; the chat in the other 60%
+# stays put whichever is open.
 
 def _render_index_panel(
     manifest: Manifest, vector_store: VectorStore, indexer: BackgroundIndexer, show: bool
@@ -257,7 +257,7 @@ def _render_chats_tab(manifest: Manifest, chats: ChatStore) -> None:
 
     chat_id = st.session_state.chat_id
     if chat_id is not None:
-        with st.sidebar.popover("✕  Delete this chat", use_container_width=True):
+        with st.sidebar.popover("✕  Delete This Chat", use_container_width=True):
             st.markdown("This can't be undone.")
             st.button("Delete", key="confirm_delete_chat", type="primary",
                       on_click=_delete_chat, args=(chats, chat_id))
@@ -289,7 +289,7 @@ def _render_settings_tab(
         unsafe_allow_html=True,
     )
 
-    if st.sidebar.button("⚙  Change models"):
+    if st.sidebar.button("⚙  Change Models"):
         st.session_state["show_model_setup"] = True
         st.session_state["launch_index_requested"] = False
         st.session_state["llm_selected"] = False
@@ -315,13 +315,13 @@ def _render_actions(
     )
 
     st.sidebar.button(
-        "↺  Re-index files",
+        "↺  Re-index Files",
         disabled=indexer.progress.running,
         on_click=indexer.start,
         kwargs={"force": True, "trigger": "manual"},
     )
 
-    if st.sidebar.button("◎  Health check"):
+    if st.sidebar.button("◎  Health Check"):
         updater = MemoryUpdater(
             manifest=manifest,
             vector_store=vector_store,
@@ -337,7 +337,7 @@ def _render_actions(
     render_appearance_switch()
 
 
-def _render_left_half(
+def _render_left_panel(
     manifest: Manifest,
     vector_store: VectorStore,
     chunker: Chunker,
@@ -352,7 +352,7 @@ def _render_left_half(
     with st.sidebar.container():
         st.markdown('<span class="memex-tabs"></span>', unsafe_allow_html=True)
         tab = st.radio(
-            "Left half", LEFT_TABS, horizontal=True,
+            "Left Panel", LEFT_TABS, horizontal=True,
             key="left_tab", label_visibility="collapsed",
         )
 
@@ -373,9 +373,9 @@ def _render_left_half(
     # Footer reflects the active answer backend so the "local" claim stays honest.
     provider = os.getenv("LLM_PROVIDER", "ollama").lower()
     footer = (
-        "Claude API · answers sent to cloud"
+        "Claude API · Answers Sent To Cloud"
         if provider == "claude"
-        else "100% local · no cloud · no telemetry"
+        else "100% Local · No Cloud · No Telemetry"
     )
     st.sidebar.markdown(
         f'<div class="memex-footnote">{footer}</div>',
@@ -521,7 +521,7 @@ def _render_chat(
 def main():
     _init_session()
 
-    # Show model setup if: first run, or user clicked "Change models"
+    # Show model setup if: first run, or user clicked "Change Models"
     if not st.session_state.setup_complete or st.session_state.get("show_model_setup", False):
         # Seed the session with the configured models (.env, else config.yaml).
         default_llm, default_emb = get_selected_models()
@@ -548,7 +548,7 @@ def main():
             f"""
             <div class="memex-empty">
                 <div class="memex-empty-icon">{LOGO_IMG}</div>
-                <div class="memex-empty-title">Ready to index</div>
+                <div class="memex-empty-title">Ready To Index</div>
                 <div class="memex-empty-sub">
                     Memex will read your watched folders and build the search
                     index with <b>{llm_model}</b> and <b>{embed_model}</b>.<br/>
@@ -586,7 +586,7 @@ def main():
         saved = chats.chats()
         _open_chat(chats, saved[0].id if saved else None)
 
-    _render_left_half(manifest, vector_store, chunker, embedder, chats, indexer)
+    _render_left_panel(manifest, vector_store, chunker, embedder, chats, indexer)
 
     # The chat beside it, on every tab. Its filters are read from state because
     # their widgets are only drawn while the Chats tab is open.

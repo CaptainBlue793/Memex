@@ -69,7 +69,7 @@ def render_sidebar_header() -> None:
             <span class="memex-logo-icon">{LOGO_IMG}</span>
             <span class="memex-logo-text">Memex</span>
         </div>
-        <div class="memex-tagline">Your machine knows you</div>
+        <div class="memex-tagline">Your Machine Knows You</div>
         """,
         unsafe_allow_html=True,
     )
@@ -139,7 +139,7 @@ def render_index_status(stats: dict, progress: Progress) -> None:
 
 # ── Saved chats (sidebar) ──────────────────
 
-_RECENT_CHATS = 5       # shown directly; the rest sit behind "Older chats"
+_RECENT_CHATS = 5       # shown directly; the rest sit behind "Older Chats"
 _CHAT_TITLE_CHARS = 30  # what fits on one line of the sidebar
 
 
@@ -148,9 +148,9 @@ def render_chat_list(
     current_id: int | None,
     on_open: Callable[[int | None], None],
 ) -> None:
-    """'New chat' and the saved chats. `on_open` gets a chat id, or None for a new chat."""
+    """'New Chat' and the saved chats. `on_open` gets a chat id, or None for a new chat."""
     st.sidebar.markdown('<div class="memex-section">Chats</div>', unsafe_allow_html=True)
-    st.sidebar.button("＋  New chat", key="new_chat", on_click=on_open, args=(None,))
+    st.sidebar.button("＋  New Chat", key="new_chat", on_click=on_open, args=(None,))
 
     def _row(chat: Chat) -> None:
         title = chat.title
@@ -165,7 +165,7 @@ def render_chat_list(
             _row(chat)
         older = chats[_RECENT_CHATS:]
         if older:
-            with st.expander(f"Older chats ({len(older)})"):
+            with st.expander(f"Older Chats ({len(older)})"):
                 for chat in older:
                     _row(chat)
         # Keeps the next button from looking like one more chat.
@@ -247,7 +247,7 @@ def render_answer_meta(response: SummarizerResponse) -> None:
         bits.append(response.model)
     if response.chunks:
         n = len(response.chunks)
-        bits.append(f"{n} chunk{'s' if n != 1 else ''}")
+        bits.append(f"{n} Chunk{'s' if n != 1 else ''}")
     if not bits:
         return
 
@@ -356,7 +356,7 @@ def render_source_chunks(chunks: list[RetrievedChunk]) -> None:
     """Compact ranked list of the sources, each with a relevance meter."""
     if not chunks:
         return
-    with st.expander(f"{len(chunks)} sources", expanded=False):
+    with st.expander(f"{len(chunks)} Sources", expanded=False):
         st.markdown(
             '<div class="memex-src-list">' + source_rows(chunks) + "</div>",
             unsafe_allow_html=True,
@@ -367,10 +367,10 @@ def render_source_chunks(chunks: list[RetrievedChunk]) -> None:
 
 # Labels for the "modified since" picker, in the order they're offered.
 _DATE_PRESETS: dict[str, int | None] = {
-    "Any time":     None,
-    "Past week":    7,
-    "Past month":   30,
-    "Past year":    365,
+    "Any Time":     None,
+    "Past Week":    7,
+    "Past Month":   30,
+    "Past Year":    365,
 }
 
 
@@ -408,7 +408,7 @@ def filters_from_state(
     while another tab is open. A missing key means that filter isn't set.
     """
     modified_after = None
-    days = _DATE_PRESETS.get(str(state.get("filter_modified", "Any time")))
+    days = _DATE_PRESETS.get(str(state.get("filter_modified", "Any Time")))
     if days is not None:
         cutoff = (today or date.today()) - timedelta(days=days)
         # Compare against local midnight — RetrievalFilters holds a POSIX mtime.
@@ -437,17 +437,17 @@ def render_filters(manifest: Manifest, total_files: int) -> None:
     Only draws them: what they select is read back with filters_from_state.
     """
     st.sidebar.markdown(
-        '<div class="memex-section">Search filters</div>',
+        '<div class="memex-section">Search Filters</div>',
         unsafe_allow_html=True,
     )
 
     extensions, folders = _facets(manifest, total_files)
 
     st.sidebar.multiselect(
-        "File type",
+        "File Type",
         options=[ext for ext, _ in extensions],
         format_func=lambda e: f"{e}  ({dict(extensions)[e]:,})",
-        placeholder="Any type",
+        placeholder="Any Type",
         key="filter_extensions",
     )
 
@@ -480,7 +480,7 @@ def render_filters(manifest: Manifest, total_files: int) -> None:
 STARTER_QUESTIONS: tuple[tuple[str, str], ...] = (
     ("Projects",   "How many projects do I have?"),
     ("Recent",     "What have I been working on lately?"),
-    ("File types", "What kinds of files do I have?"),
+    ("File Types", "What kinds of files do I have?"),
     ("Count",      "How many PDFs do I have?"),
     ("Find",       "Where is my resume file?"),
     ("Help",       "What can you do?"),
@@ -500,7 +500,7 @@ def render_empty_state() -> None:
     st.markdown(
         """
         <div class="memex-empty">
-            <div class="memex-empty-title">Ask anything about your files</div>
+            <div class="memex-empty-title">Ask Anything About Your Files</div>
             <div class="memex-empty-sub">
                 Memex answers from your own documents, notes, and code.<br/>
                 Your entire knowledge base is one question away.
