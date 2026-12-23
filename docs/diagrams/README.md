@@ -1,8 +1,8 @@
-# README diagrams
+# Diagrams
 
-The diagrams in the main README are SVG files in `images/diagrams/`, rendered from the Mermaid
-sources in this folder. GitHub's own Mermaid renderer cannot load icon packs, so the README
-shows pre-rendered images, with the product icons (Streamlit, ChromaDB, SQLite, Hugging Face,
+The diagrams in `docs/guide.md`, `docs/how-it-works.md` and `docs/releasing.md` are SVG files in
+`images/diagrams/`, rendered from the Mermaid sources in this folder. GitHub's own Mermaid
+renderer cannot load icon packs, so those pages show pre-rendered images, with the product icons (Streamlit, ChromaDB, SQLite, Hugging Face,
 Ollama) drawn into the boxes.
 
 | Source | Diagram |
@@ -12,7 +12,7 @@ Ollama) drawn into the boxes.
 | `03-answering.mmd` | Answering a question |
 | `04-startup.mmd` | Opening the app |
 | `05-data-storage.mmd` | Data storage |
-| `06-install.mmd` | Installing on Windows (README, *Install on Windows*) |
+| `06-install.mmd` | Installing on Windows (`docs/guide.md`, *Install on Windows*) |
 | `07-release.mmd` | Releasing (`docs/releasing.md`) |
 | `classes.mmd` | The colour classes the flowcharts share |
 
