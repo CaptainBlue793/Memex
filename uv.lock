@@ -1185,11 +1185,13 @@ dev = [
     { name = "pytest-mock" },
 ]
 installer = [
+    { name = "certifi" },
     { name = "pyside6-essentials" },
     { name = "pytest-qt" },
 ]
 release = [
     { name = "brotli" },
+    { name = "certifi" },
     { name = "fonttools" },
     { name = "pyinstaller" },
     { name = "pyside6-essentials" },
@@ -1234,11 +1236,13 @@ dev = [
     { name = "pytest-mock", specifier = "==3.14.0" },
 ]
 installer = [
+    { name = "certifi" },
     { name = "pyside6-essentials", specifier = ">=6.8" },
     { name = "pytest-qt", specifier = ">=4.4" },
 ]
 release = [
     { name = "brotli", specifier = ">=1.1" },
+    { name = "certifi" },
     { name = "fonttools", specifier = ">=4.50" },
     { name = "pyinstaller", specifier = ">=6.11" },
     { name = "pyside6-essentials", specifier = "==6.12.1" },

@@ -133,3 +133,40 @@ def test_start_command_per_kind_of_executable():
 def test_ollama_host_follows_ollama_host_like_ollama_does(value, expected):
     env = {} if value is None else {"OLLAMA_HOST": value}
     assert os_.ollama_host(env) == expected
+
+
+def test_download_trusts_the_bundled_roots_when_windows_has_none(monkeypatch):
+    """A fresh Windows fetches root certificates lazily, so its store can lack Ollama's."""
+    import ssl
+    monkeypatch.setattr(ssl, "create_default_context",
+                        lambda *a, **k: ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+    context = os_._tls_context()
+    assert context.cert_store_stats()["x509_ca"] > 50
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+
+
+def test_download_keeps_the_roots_windows_already_trusts(monkeypatch):
+    """A company proxy's own root lives only in the Windows store."""
+    import ssl
+    system = ssl.create_default_context()
+    monkeypatch.setattr(ssl, "create_default_context", lambda *a, **k: system)
+    assert os_._tls_context() is system
+
+
+def test_download_uses_that_context(tmp_path, monkeypatch):
+    import io
+    seen = {}
+
+    class Response(io.BytesIO):
+        headers = {"Content-Length": "2"}
+
+    def fake_urlopen(url, **kwargs):
+        seen.update(kwargs)
+        return Response(b"MZ")
+    marker = object()
+    monkeypatch.setattr(os_, "_tls_context", lambda: marker)
+    monkeypatch.setattr(os_.urllib.request, "urlopen", fake_urlopen)
+    os_._download("https://example.test/x.exe", tmp_path / "x.exe", lambda d, t: None,
+                  threading.Event())
+    assert seen["context"] is marker
+    assert (tmp_path / "x.exe").read_bytes() == b"MZ"

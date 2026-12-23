@@ -23,6 +23,10 @@ uv 0.9.30 (Astral)
   Licence: MIT OR Apache-2.0
   https://github.com/astral-sh/uv
 
+certifi (Mozilla's root certificates)
+  Licence: Mozilla Public License 2.0
+  https://github.com/certifi/python-certifi
+
 Inter (font, by Rasmus Andersson)
   Licence: SIL Open Font License 1.1 — full text in Inter-LICENSE.txt
   https://rsms.me/inter/

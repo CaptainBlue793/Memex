@@ -11,12 +11,15 @@ from __future__ import annotations
 
 import os
 import shutil
+import ssl
 import subprocess
 import tempfile
 import time
 import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
+
+import certifi
 
 from installer.runner import Cancelled, Context, StepError
 from utils.system_check import ollama_reachable
@@ -72,8 +75,20 @@ def _start_detached(exe: Path, system: str) -> None:
     subprocess.Popen(start_command(exe), **kwargs)
 
 
+def _tls_context() -> ssl.SSLContext:
+    """The system's trusted roots plus certifi's.
+
+    Windows adds most root certificates only when one of its own components first needs them,
+    which Python never triggers, so on a fresh PC the system's roots alone can't verify Ollama.
+    """
+    context = ssl.create_default_context()
+    context.load_verify_locations(certifi.where())
+    return context
+
+
 def _download(url: str, dest: Path, on_progress: Callable[[int, int], None], cancel) -> None:
-    with urllib.request.urlopen(url, timeout=60) as response, open(dest, "wb") as out:
+    with (urllib.request.urlopen(url, timeout=60, context=_tls_context()) as response,
+          open(dest, "wb") as out):
         total = int(response.headers.get("Content-Length") or 0)
         done = 0
         while chunk := response.read(1 << 20):
