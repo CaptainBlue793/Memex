@@ -51,6 +51,10 @@ You need Windows 10 or 11, an NVIDIA graphics card with 8 GB or more, 16 GB of R
 
 Memex then opens in your browser and starts reading. You can ask questions while it works.
 
+<p align="center">
+  <img src="images/diagrams/06-install.svg" alt="Installing on Windows: after the system check passes you choose the answer model, the app and data folders and the folders to read; setup then unpacks Memex, installs Python and its libraries, Ollama if missing, the three models, the settings and the shortcuts. Pause and Retry resume from the step that stopped; Cancel removes the app folder of a new install only; the data folder is never removed">
+</p>
+
 To update, run the newer `MemexSetup.exe`. Your index and settings are kept. If setup stops with
 a message, see [the guide](docs/guide.md#install-on-windows).
 
@@ -71,11 +75,54 @@ whole home folder unless you [choose other folders](docs/guide.md#configuration)
 
 ## How It Works
 
+<p align="center">
+  <img src="images/diagrams/01-system-overview.svg" alt="System overview: files are watched, read, cut into passages and embedded with bge-m3 into ChromaDB and the SQLite manifest; questions go from the Streamlit chat page through the router, file finder and search with re-ranking to qwen3:14b in Ollama">
+</p>
+
+<p align="center"><sub>🟦 you and your files · 🟥 interface · 🟨 decides where a question goes · 🟩 processing · 🟪 uses an AI model · 🟧 stored on this computer</sub></p>
+
 1. **Read.** Memex cuts your files into short passages and stores them in a searchable index.
 2. **Search.** It finds the passages that best match your question, by meaning and by keyword.
 3. **Answer.** A language model on your computer writes the answer from those passages only.
 
-It is built with Python, LangGraph, ChromaDB, Ollama and Streamlit. On its 45 built-in test
+### Reading A File
+
+Each file is read, cut into passages and saved. Files that haven't changed are skipped.
+
+<p align="center">
+  <img src="images/diagrams/02-indexing.svg" alt="Indexing a file: check the type and SHA-256 fingerprint, read the text, cut it into passages, embed them, then save new vectors to ChromaDB, passages and fingerprint to manifest.db, and delete the old vectors">
+</p>
+
+### Answering A Question
+
+Memex works out what you're asking, searches for the best passages, and writes the answer with its
+sources.
+
+<p align="center">
+  <img src="images/diagrams/03-answering.svg" alt="Answering a question: the chat page routes the message, has qwen3:14b rewrite or split it if needed, searches each part with re-ranking, then streams an answer with citations">
+</p>
+
+### Opening The App
+
+Memex shows setup if a model is missing, waits for your click before the first index, and otherwise
+opens straight into the chat.
+
+<p align="center">
+  <img src="images/diagrams/04-startup.svg" alt="Opening the app: setup if the models are not ready, wait for Launch Index if nothing was indexed, otherwise open the chat while the index catches up">
+</p>
+
+### Where Your Data Is Stored
+
+Everything is kept in one folder on your computer. The index can be rebuilt from your files; your
+chats are kept separately.
+
+<p align="center">
+  <img src="images/diagrams/05-data-storage.svg" alt="Data storage: the files, chunks, keyword index, index runs and query log tables in manifest.db, the passage vectors in ChromaDB linked by chroma_id, and chats with their turns in chats.db">
+</p>
+
+### Built With
+
+Python, LangGraph, ChromaDB, Ollama and Streamlit. On Memex's 45 built-in test
 questions, the right file comes first 97.8% of the time.
 [How Memex works](docs/how-it-works.md) has the full design, the measurements and the tests.
 

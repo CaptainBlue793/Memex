@@ -1,7 +1,7 @@
 # Diagrams
 
-The diagrams in `docs/guide.md`, `docs/how-it-works.md` and `docs/releasing.md` are SVG files in
-`images/diagrams/`, rendered from the Mermaid sources in this folder. GitHub's own Mermaid
+The diagrams in the main README, `docs/guide.md`, `docs/how-it-works.md` and `docs/releasing.md`
+are SVG files in `images/diagrams/`, rendered from the Mermaid sources in this folder. GitHub's own Mermaid
 renderer cannot load icon packs, so those pages show pre-rendered images, with the product icons (Streamlit, ChromaDB, SQLite, Hugging Face,
 Ollama) drawn into the boxes.
 
