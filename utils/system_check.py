@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import platform
 import shutil
@@ -195,7 +196,7 @@ def ollama_reachable(host: str = "http://localhost:11434", timeout: float = 2.0)
         with urllib.request.urlopen(f"{host.rstrip('/')}/api/tags", timeout=timeout) as r:
             json.loads(r.read() or b"{}")
             return r.status == 200
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):   # the last: not a web server
         return False
 
 
@@ -243,13 +244,18 @@ def run_checks(install_dir: Path, *, gpus: list[Gpu] | None = None,
         checks.append(Check("ram", "RAM", ram, "warn",
                             f"{MIN_RAM_GB} GB is recommended; indexing may be slow."))
 
-    free = _free_disk_gb(install_dir)
-    disk = f"{free:.0f} GB free"
-    if free >= MIN_DISK_GB:
-        checks.append(Check("disk", "Disk space", disk, "ok"))
+    try:
+        free = _free_disk_gb(install_dir)
+    except OSError:                                          # no such drive, or an empty one
+        checks.append(Check("disk", "Disk space", "Drive not available", "block",
+                            "Memex can't read this drive. Connect it or choose another drive."))
     else:
-        checks.append(Check("disk", "Disk space", disk, "block",
-                            f"Memex needs about {MIN_DISK_GB} GB free. Free up space or choose another drive."))
+        disk = f"{free:.0f} GB free"
+        if free >= MIN_DISK_GB:
+            checks.append(Check("disk", "Disk space", disk, "ok"))
+        else:
+            checks.append(Check("disk", "Disk space", disk, "block",
+                                f"Memex needs about {MIN_DISK_GB} GB free. Free up space or choose another drive."))
 
     checks.append(_os_check())
 

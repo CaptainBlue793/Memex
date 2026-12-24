@@ -8,8 +8,10 @@
 # ─────────────────────────────────────────
 
 import ast
+import socket
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -112,6 +114,26 @@ def test_low_disk_blocks(tmp_path, mocker):
 def test_disk_is_checked_on_a_folder_that_does_not_exist_yet(tmp_path):
     checks = _by_key(sc.run_checks(tmp_path / "not" / "yet", gpus=[GOOD_GPU], ram_gb=32, ollama=True))
     assert checks["disk"].value.endswith("GB free")
+
+
+def test_missing_drive_blocks_with_a_fix(tmp_path, mocker):
+    # What Windows raises for a drive letter that isn't there.
+    mocker.patch("shutil.disk_usage", side_effect=FileNotFoundError(3, "The system cannot find the path"))
+    checks = _by_key(sc.run_checks(tmp_path, gpus=[GOOD_GPU], ram_gb=32, ollama=True))
+    assert checks["disk"].status == "block"
+    assert "another drive" in checks["disk"].fix
+
+
+def test_another_program_on_ollamas_port_is_not_ollama():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        def answer():
+            connection, _ = server.accept()
+            with connection:
+                connection.recv(1024)
+                connection.sendall(b"not http at all\r\n")
+
+        threading.Thread(target=answer, daemon=True).start()
+        assert sc.ollama_reachable(f"http://127.0.0.1:{server.getsockname()[1]}") is False
 
 
 def test_report_names_every_check_and_the_tier(tmp_path):
