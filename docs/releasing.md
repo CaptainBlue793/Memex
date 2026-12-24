@@ -12,7 +12,8 @@ files it installs come from the same commit, so the build refuses anything else.
 
 ## Checklist
 
-1. **Version.** Set `__version__` in `installer/__init__.py` (for example `0.2.0`) and commit.
+1. **Version.** Set `__version__` in `installer/__init__.py` and `version` in `pyproject.toml` (for
+   example `0.2.0`), run `uv lock`, and commit.
    An install records this version, and *Installed apps* shows it.
 2. **Tests.** `uv run --group installer --group release pytest tests -q` passes.
 3. **Tag.** `git tag v0.2.0` on that commit (the tag must be `v` + `__version__`).

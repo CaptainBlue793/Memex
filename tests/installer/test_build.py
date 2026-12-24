@@ -28,6 +28,7 @@ def test_convert_fonts_makes_loadable_ttf(tmp_path, qtbot):
 
 import hashlib  # noqa: E402
 import io  # noqa: E402
+import tomllib  # noqa: E402
 import zipfile  # noqa: E402
 
 from installer import __version__, bundle  # noqa: E402
@@ -124,3 +125,17 @@ def test_forbidden_modules():
 def test_version_file_text_carries_the_version():
     text = build.version_file_text("0.1.0")
     assert "filevers=(0, 1, 0, 0)" in text and "'0.1.0'" in text and "MemexSetup.exe" in text
+
+
+def test_checksum_file_works_with_sha256sum(tmp_path):
+    exe = tmp_path / "MemexSetup.exe"
+    exe.write_bytes(b"setup")
+    sums = build.write_checksum(exe)
+    digest = hashlib.sha256(b"setup").hexdigest()
+    # Bytes, not text: a Windows line ending makes `sha256sum -c` look for "MemexSetup.exe\r".
+    assert (sums.name, sums.read_bytes()) == ("SHA256SUMS.txt", f"{digest}  MemexSetup.exe\n".encode())
+
+
+def test_the_two_version_numbers_match():
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["version"] == __version__

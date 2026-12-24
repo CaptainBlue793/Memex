@@ -309,7 +309,7 @@ Three conclusions follow from these results:
 uv run --group installer --group release pytest tests/ -q
 ```
 
-The 1,063 tests take about three minutes (without the two groups, the setup wizard's tests are
+The 1,067 tests take about three minutes (without the two groups, the setup wizard's tests are
 skipped). They never touch your real index: the vector store, the
 manifest and the evaluation all run in temporary folders, and the watcher's event handling is
 tested with simulated file events. The embedding tests load the real embedding model, so the
