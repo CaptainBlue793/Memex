@@ -147,3 +147,7 @@ The [guide](docs/guide.md#known-limitations) has the full list.
 In 1945, Vannevar Bush imagined the **memex**: a desk that would store everything its owner had
 read and help them find it again. His essay is
 *["As We May Think"](https://www.theatlantic.com/magazine/archive/1945/07/as-we-may-think/303881/)*.
+
+## Licence
+
+Memex is free to use, change and share under the [MIT licence](LICENSE).
