@@ -167,6 +167,14 @@ def check_exe(exe: Path) -> None:
         raise BuildError(f"{exe} contains Memex's own libraries: {bad[:10]}")
 
 
+def write_checksum(exe: Path) -> Path:
+    """SHA256SUMS.txt beside `exe`, with the line ending `sha256sum -c` needs on every system."""
+    sums = exe.with_name("SHA256SUMS.txt")
+    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    sums.write_text(f"{digest}  {exe.name}\n", encoding="utf-8", newline="\n")
+    return sums
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m installer.build", description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -195,8 +203,7 @@ def main(argv: list[str] | None = None) -> int:
 
     exe = dist / f"{NAME}.exe"
     check_exe(exe)
-    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    (dist / "SHA256SUMS.txt").write_text(f"{digest}  {exe.name}\n", encoding="utf-8")
+    digest = write_checksum(exe).read_text(encoding="utf-8").split()[0]
     print(f"{exe}  {exe.stat().st_size / 2**20:.1f} MB  sha256 {digest}  "
           f"(ref {ref}, {time.monotonic() - started:.0f} s)")
     return 0
